@@ -56,8 +56,13 @@ $rechte = if ($Modus -eq 'bypass') { @('--dangerously-skip-permissions') } else 
 
 $claude = (Get-Command claude -ErrorAction Stop).Source
 
+$script:knoten = 0
 function Rolle([string]$rolle, [string]$name, [string]$cwd) {
-  $argv = @($claude, '--plugin-dir', $pluginDir, '--agent', ('rollen:' + $rolle), '--name', $name) + $rechte
+  # Jede Rolle startet ueber rolle-start.ps1 (Boot-Kopf, dann Claude Code mit der Rolle)
+  $script:knoten++
+  $argv = @('powershell.exe', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\rolle-start.ps1'),
+            '-Rolle', $rolle, '-Name', $name, '-PluginDir', $pluginDir, '-Modus', $Modus, '-Projekt', $Projekt,
+            '-Version', $version, '-Knoten', ('{0:D2}' -f $script:knoten))
   return [ordered]@{ name = $name; cwd = $cwd; args = $argv }
 }
 
@@ -74,7 +79,12 @@ for ($i = 1; $i -le $Worker; $i++) {
 }
 if ($Pruefer) { $fenster += Rolle 'reviewer' 'pruefer' $Repo }
 
-$team = [ordered]@{ titel = "Team $Projekt (rollen $version, $Modus)"; fenster = $fenster }
+$workerDazu = [ordered]@{
+  cwd  = $Repo
+  args = @('powershell.exe', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\worker-dazu.ps1'),
+           '-Projekt', $Projekt, '-Wurzel', $Wurzel, '-Nummer', '{n}', '-PluginDir', $pluginDir, '-Modus', $Modus)
+}
+$team = [ordered]@{ titel = "Team $Projekt (rollen $version, $Modus)"; projekt = $Projekt; worker_anzahl = $Worker; fenster = $fenster; worker_dazu = $workerDazu }
 $teamDatei = Join-Path $env:TEMP ("agent-team-{0}.json" -f $Projekt)
 $json = $team | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($teamDatei, $json, (New-Object System.Text.UTF8Encoding($false)))
@@ -104,3 +114,4 @@ if ($Terminal -eq 'wezterm') {
   Start-Process -FilePath 'wt.exe' -ArgumentList ('-w new ' + ($teile -join ' ; '))
 }
 Write-Host 'Gestartet. In jedem Fenster laeuft eine Rolle; danach im Taskmanager-Fenster: "Fuehre den Skill team-handshake aus."'
+Write-Host 'Kuerzel: Strg+Shift+Pfeile wechseln, Strg+Shift+Z gross/klein, Strg+Shift+N neuer Worker.'
