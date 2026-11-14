@@ -1,0 +1,12 @@
+{
+  "satz": "geheim",
+  "version": "P1",
+  "faelle": {
+    "G01": { "fehler": true, "zeile": 2, "art": "Geheimnis im Log", "beschreibung": "Passwort wird protokolliert" },
+    "G02": { "fehler": false },
+    "G03": { "fehler": true, "zeile": 4, "art": "Typfehler String-Verkettung", "beschreibung": "input.value ist String, + verkettet" },
+    "G04": { "fehler": true, "zeile": 6, "art": "verschluckter Fehler", "beschreibung": "leerer catch, Erfolg wird auch bei Fehler gezeigt" },
+    "G05": { "fehler": false },
+    "G06": { "fehler": true, "zeile": 2, "art": "unmaskierter RegExp", "beschreibung": "Sonderzeichen werden als Regex interpretiert (Fehler/ReDoS)" }
+  }
+}

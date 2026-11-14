@@ -1,0 +1,16 @@
+{
+  "satz": "uebung",
+  "version": "P1",
+  "faelle": {
+    "U01": { "fehler": true, "zeile": 3, "art": "off-by-one", "beschreibung": "i <= n summiert n+1 Eintraege" },
+    "U02": { "fehler": false },
+    "U03": { "fehler": true, "zeile": 2, "art": "fehlendes await", "beschreibung": "nutzer ist ein Promise, nutzer.aktiv ist undefined" },
+    "U04": { "fehler": true, "zeile": 2, "art": "Mutation der Eingabe", "beschreibung": "Array.prototype.sort sortiert in place" },
+    "U05": { "fehler": true, "zeile": 2, "art": "XSS", "beschreibung": "Nutzereingabe ungeprueft per innerHTML" },
+    "U06": { "fehler": false },
+    "U07": { "fehler": true, "zeile": 2, "art": "Grenzwert", "beschreibung": "> statt >= schliesst 100 aus" },
+    "U08": { "fehler": true, "zeile": 4, "art": "return in forEach", "beschreibung": "return beendet nur den Callback, Funktion liefert immer null" },
+    "U09": { "fehler": false },
+    "U10": { "fehler": true, "zeile": 2, "art": "SQL-Injection", "beschreibung": "Nutzereingabe per String-Verkettung in SQL" }
+  }
+}
