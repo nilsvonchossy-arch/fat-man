@@ -1,0 +1,8 @@
+{
+  "name": "rollen",
+  "version": "1.0.0",
+  "description": "Nils' Rollenbibliothek für Agententeams: Orchestrator, Taskmanager, Worker, Prüfer, Verbesserer, Entscheidungsrat – projektunabhängig, versioniert.",
+  "author": {
+    "name": "Nils"
+  }
+}

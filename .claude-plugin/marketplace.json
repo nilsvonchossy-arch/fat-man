@@ -1,0 +1,14 @@
+{
+  "name": "nils-agenten",
+  "owner": {
+    "name": "Nils"
+  },
+  "description": "Lokaler Marktplatz für Nils' projektunabhängige Rollenbibliothek.",
+  "plugins": [
+    {
+      "name": "rollen",
+      "source": "./rollen",
+      "description": "Rollenbibliothek für Agententeams (projektunabhängig, versioniert)."
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
+  "updated": "2026-11-14",
+  "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
+  "fortschritt_ausbau_prozent": 12,
+  "phasen": {
+    "A00": "laeuft: Entscheidungen E1-E5 bei Nils angefragt",
+    "A01": "offen (braucht E2 und Freigabe der Installation am Laptop)",
+    "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
+    "A03": "offen", "A04": "offen", "A05": "offen", "A06": "offen",
+    "A07": "offen", "A08": "offen", "A09": "offen", "A10": "offen"
+  },
+  "entscheidungen": {
+    "E1_rechte": "offen",
+    "E2_terminal": "offen",
+    "E3_benachrichtigung": "offen",
+    "E4_lernen_ueber_projekte": "offen",
+    "E5_tarif": "offen"
+  },
+  "naechste_nutzerhandlung": "E1-E5 im Chat Claude-Bauplan Einrichtung beantworten (iPad moeglich)",
+  "grenzen_jetzt": [
+    "Nils nur per iPad/Remote Control: keine neuen Sitzungen, keine Installationen mit Laptop-Bestaetigung",
+    "TT Clipping unberuehrt"
+  ]
+}
