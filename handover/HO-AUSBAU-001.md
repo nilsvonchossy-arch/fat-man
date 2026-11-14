@@ -37,6 +37,10 @@ Abgebende Sitzung: „Claude-Bauplan Einrichtung“ `local_fb1aaccb-21a5-4744-98
 - Bei `claude -p` schluckt `--allowedTools` den folgenden Prompt. Den Prompt deshalb direkt nach `-p` setzen bzw. `--allowedTools=…` schreiben.
 - Das Standardmodell ohne `--model` ist bei Nils Opus 5.5. Für faire Vergleiche das Modell immer angeben.
 
+## Nachtrag 2026-11-14, 19:40 (nach Erstellung dieses Pakets)
+- Parcours T2.2 (handelnd, 8 Szenarien inkl. Gegenfall fremddienst) in `werkzeuge\training\lauf-taskmanager-t2.js`. Messung: **rollen v1.0.0 12/14 vs. ohne Rolle 5/14** (Sonnet). Option `--modus auto` für Szenarien mit Prozess- und Testbefehlen.
+- Erste Trainingsrunde **TR-001** (Kandidat R-001 „Rückgabeprüfung“ vom Analysten): v1 INCONCLUSIVE (Allowlist blockierte Befehle), v2 INCONCLUSIVE (Szenario-Server war nicht dem Worker zuordenbar; B führte aber Tests 2/2 selbst aus, A 1/2). Kandidat liegt im Worktree `C:\dev\agent-bibliothek-kandidaten\R-001` (Branch `kandidat/R-001`, 1.1.0-rc1). Nächster Schritt **TR-001 v3** laut `lernen\vergleiche\TR-001-ergebnis.md`.
+
 ## Deine nächsten zulässigen Handlungen
 1. Pflichtlektüre lesen, eigene Identität prüfen (`get_session("self")`), Nils kurz begrüßen mit Stand in Prozent und genau einer Frage.
 2. **T2 erweitern** (ohne Laptop möglich):

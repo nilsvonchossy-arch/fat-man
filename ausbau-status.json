@@ -2,7 +2,7 @@
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-14",
   "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 37,
+  "fortschritt_ausbau_prozent": 42,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
     "A01": "teilweise: WezTerm portabel installiert (Hash geprueft), team.lua laedt; Sichtprobe durch Nils offen",
@@ -11,9 +11,10 @@
     "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
     "A05": "offen (Telegram-Bot kann Nils vom iPad anlegen; Bun-Installation am Laptop)",
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
-    "A07": "teilweise: Pruefer-Parcours P1-P3 gebaut und gemessen (evidence/A07-pruefer-ausgangsmessung.md): Deckeneffekt, auch Haiku ~100 %; Taskmanager T1 (Katalog) gemessen: kein Rollennutzen messbar, auch ohne Rolle 100 % (evidence/A07-taskmanager-t1.md); T2 handelnd: Rolle 6/6 vs ohne Rolle 3/6 (evidence/A07-taskmanager-t2.md) = erster Beleg fuer Rollennutzen; naechster Schritt T2 erweitern + erste Trainingsrunde",
+    "A07": "teilweise: Pruefer P1-P3 (Deckeneffekt); Taskmanager T1 (Katalog, kein Nutzen messbar), T2.2 handelnd: Rolle 12/14 vs ohne 5/14; TR-001 (R-001) INCONCLUSIVE, v3 geplant (lernen/vergleiche/TR-001-ergebnis.md)",
     "A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
-    "A09": "offen", "A10": "offen"
+    "A09": "offen",
+    "A10": "offen"
   },
   "entscheidungen": {
     "E1_rechte": "WSL2 + Sandbox + bypass fuer Dauerlaeufe; auto nativ im Alltag",
