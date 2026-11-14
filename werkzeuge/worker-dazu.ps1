@@ -23,7 +23,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "git worktree add fehlgeschlagen" }
   }
   Set-Location $wt
-  & (Join-Path $PSScriptRoot 'rolle-start.ps1') -Rolle developer -Name ("worker-{0}" -f $Nummer) -PluginDir $PluginDir -Modus $Modus -Projekt $Projekt -Knoten ('{0:D2}' -f ($Nummer + 2))
+  & (Join-Path $PSScriptRoot 'rolle-start.ps1') -Rolle developer -Name ("worker-{0}" -f $Nummer) -PluginDir $PluginDir -Modus $Modus -Projekt $Projekt -Knoten ('{0:D2}' -f ($Nummer + 2)) -Ordner $wt
 } catch {
   Write-Host ("Fehler: " + $_.Exception.Message) -ForegroundColor Red
   Read-Host 'Enter zum Schliessen'

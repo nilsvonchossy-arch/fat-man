@@ -62,7 +62,7 @@ function Rolle([string]$rolle, [string]$name, [string]$cwd) {
   $script:knoten++
   $argv = @('powershell.exe', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\rolle-start.ps1'),
             '-Rolle', $rolle, '-Name', $name, '-PluginDir', $pluginDir, '-Modus', $Modus, '-Projekt', $Projekt,
-            '-Version', $version, '-Knoten', ('{0:D2}' -f $script:knoten))
+            '-Version', $version, '-Knoten', ('{0:D2}' -f $script:knoten), '-Ordner', $cwd)
   return [ordered]@{ name = $name; cwd = $cwd; args = $argv }
 }
 
@@ -97,8 +97,14 @@ Write-Host ("Team {0}: {1} Fenster, Rollen-Version {2}, Modus {3}" -f $Projekt, 
 foreach ($f in $fenster) { Write-Host ("  {0,-14} {1}" -f $f.name, $f.cwd) }
 if ($NurAnzeigen) { Write-Host "Nur angezeigt, nichts gestartet. Team-Datei: $teamDatei"; return }
 
+# Aus einer laufenden Claude-Sitzung gestartet? Dann deren Umgebung nicht an das Team vererben.
+if ($env:CLAUDECODE -or $env:CLAUDE_CODE_CHILD_SESSION) {
+  Get-ChildItem Env: | Where-Object { $_.Name -match '^(CLAUDE|ANTHROPIC_BASE_URL$|AI_AGENT$|MCP_CONNECTION_NONBLOCKING$|MCP_SERVER_CONNECTION_BATCH_SIZE$)' } |
+    Select-Object -ExpandProperty Name | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, "Process") }
+}
+
 if ($Terminal -eq 'wezterm') {
-  $wez = Join-Path $env:LOCALAPPDATA 'Programs\WezTerm\wezterm-gui.exe'
+  $wez =Join-Path $env:LOCALAPPDATA 'Programs\WezTerm\wezterm-gui.exe'
   if (-not (Test-Path $wez)) { $wez = (Get-Command wezterm-gui -ErrorAction Stop).Source }
   $env:AGENT_TEAM = $teamDatei
   Start-Process -FilePath $wez -ArgumentList @('--config-file', (Join-Path $Bibliothek 'werkzeuge\wezterm\team.lua'), 'start', '--always-new-process')

@@ -13,11 +13,23 @@ param(
   [string]$Projekt = '',
   [string]$Version = 'dev',
   [string]$Knoten = '01',
+  [string]$Ordner = '',
   [switch]$NurKopf,
   [switch]$Klingeln
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+# Wurde das Team aus einer laufenden Claude-Sitzung gestartet (z. B. Desktop-App), erben die Fenster deren
+# Umgebung (Kind-Sitzung, Proxy, Nachrichten-Socket). Jede Rolle soll eine eigenstaendige Sitzung sein.
+if ($env:CLAUDECODE -or $env:CLAUDE_CODE_CHILD_SESSION) {
+  Get-ChildItem Env: | Where-Object { $_.Name -match '^(CLAUDE|ANTHROPIC_BASE_URL$|AI_AGENT$|MCP_CONNECTION_NONBLOCKING$|MCP_SERVER_CONNECTION_BATCH_SIZE$)' } |
+    Select-Object -ExpandProperty Name | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, "Process") }
+}
+if ($Ordner) {
+  if (-not (Test-Path $Ordner)) { Write-Host "Ordner fehlt: $Ordner" -ForegroundColor Red; Read-Host 'Enter zum Schliessen'; return }
+  Set-Location $Ordner
+}
 $e = [char]27
 function Rgb($hex) { $r = [Convert]::ToInt32($hex.Substring(1, 2), 16); $g = [Convert]::ToInt32($hex.Substring(3, 2), 16); $b = [Convert]::ToInt32($hex.Substring(5, 2), 16); "$e[38;2;$r;$g;${b}m" }
 $farben = @{ orchestrator = '#ffb385'; taskmanager = '#bcaeff'; developer = '#72e0f0'; reviewer = '#ffcf63'; tester = '#92e8a0'; integrator = '#86beff'; improvement = '#ff8a95'; council = '#e6e3dc'; pareto = '#e6e3dc' }
