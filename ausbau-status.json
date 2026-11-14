@@ -2,12 +2,12 @@
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-14",
   "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 47,
+  "fortschritt_ausbau_prozent": 52,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
     "A01": "PASS: WezTerm portabel, Look AGENT-OS (Farbschema, eigenes Hintergrundbild, Statusleiste, Boot-Kopf), Hinweis-Blinken (Claude klingelt per team-settings.json), Strg+Shift+N; Sichtprobe von Nils abgenommen 2026-11-14 (\"Passt so\")",
     "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
-    "A03": "teilweise: team-start.ps1 (NurAnzeigen) ok, Nachricht Desktop->CLI unter Windows PASS; interaktiver Start und Handshake offen",
+    "A03": "PASS: echter Teamstart agent-demo (4 Rollen, WezTerm, auto), Handshake CLI<->CLI unter Windows, Regel 11/14 wirksam, Blinken im Ernstfall (evidence/A03-teamstart-cli.md)",
     "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
     "A05": "offen (Telegram-Bot kann Nils vom iPad anlegen; Bun-Installation am Laptop)",
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
@@ -24,7 +24,7 @@
     "E5_tarif": "bei Pro bleiben, nach A09 neu bewerten",
     "quelle": "entscheidungen.md, Nils 2026-11-14"
   },
-  "naechste_nutzerhandlung": "Am Laptop: echter Teamstart agent-demo (A03) mit team-handshake, danach WSL2/Bun/Telegram",
+  "naechste_nutzerhandlung": "Am Laptop: WSL2 (Neustart am Ende), Bun, Telegram-Bot",
   "grenzen_jetzt": [
     "Nils nur per iPad/Remote Control: keine neuen Sitzungen, keine Installationen mit Laptop-Bestaetigung",
     "TT Clipping unberuehrt"
