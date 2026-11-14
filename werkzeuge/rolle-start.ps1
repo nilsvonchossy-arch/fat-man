@@ -14,6 +14,7 @@ param(
   [string]$Version = 'dev',
   [string]$Knoten = '01',
   [string]$Ordner = '',
+  [string]$Zusatzordner = '',   # mit ; getrennt, z. B. Steuerordner und Projekt-Repo (Lesen ohne Rueckfrage)
   [switch]$NurKopf,
   [switch]$Klingeln
 )
@@ -67,7 +68,11 @@ try {
   $claude = (Get-Command claude -ErrorAction Stop).Source
   # team-settings.json: nur fuer Team-Fenster (Terminal-Glocke, damit WezTerm "wartet" anzeigt); globale Einstellungen bleiben unberuehrt
   $teamSettings = Join-Path $PSScriptRoot 'team-settings.json'
-  & $claude --plugin-dir $PluginDir --agent ('rollen:' + $Rolle) --name $Name --settings $teamSettings @rechte
+  $dirs = @()
+  foreach ($z in ($Zusatzordner -split ';')) {
+    if ($z -and (Test-Path $z) -and ((Resolve-Path $z).Path -ne (Get-Location).Path)) { $dirs += @('--add-dir', $z) }
+  }
+  & $claude --plugin-dir $PluginDir --agent ('rollen:' + $Rolle) --name $Name --settings $teamSettings @dirs @rechte
 } catch {
   Write-Host ("Fehler: " + $_.Exception.Message) -ForegroundColor Red
   Read-Host 'Enter zum Schliessen'

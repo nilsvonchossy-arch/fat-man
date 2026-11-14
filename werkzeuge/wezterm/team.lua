@@ -192,6 +192,21 @@ config.keys = {
   { key = 'DownArrow', mods = 'CTRL|SHIFT', action = act.ActivatePaneDirection 'Down' },
   { key = 'Z', mods = 'CTRL|SHIFT', action = act.TogglePaneZoomState },
   { key = 'N', mods = 'CTRL|SHIFT', action = wezterm.action_callback(neuer_worker) },
+  -- Windows-gewohnt: Strg+V fuegt ein; Strg+C kopiert, wenn etwas markiert ist, sonst normales Strg+C (Abbrechen)
+  { key = 'v', mods = 'CTRL', action = act.PasteFrom 'Clipboard' },
+  { key = 'c', mods = 'CTRL', action = wezterm.action_callback(function(window, pane)
+      local auswahl = window:get_selection_text_for_pane(pane)
+      if auswahl and auswahl ~= '' then
+        window:perform_action(act.CopyTo 'Clipboard', pane)
+        window:perform_action(act.ClearSelection, pane)
+      else
+        window:perform_action(act.SendKey { key = 'c', mods = 'CTRL' }, pane)
+      end
+    end) },
+}
+-- Rechtsklick fuegt ein (wie in Windows Terminal)
+config.mouse_bindings = {
+  { event = { Down = { streak = 1, button = 'Right' } }, mods = 'NONE', action = act.PasteFrom 'Clipboard' },
 }
 
 -- Klingeln einer Rolle: Meldung + Merker, bis man in das Fenster wechselt

@@ -62,7 +62,7 @@ function Rolle([string]$rolle, [string]$name, [string]$cwd) {
   $script:knoten++
   $argv = @('powershell.exe', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\rolle-start.ps1'),
             '-Rolle', $rolle, '-Name', $name, '-PluginDir', $pluginDir, '-Modus', $Modus, '-Projekt', $Projekt,
-            '-Version', $version, '-Knoten', ('{0:D2}' -f $script:knoten), '-Ordner', $cwd)
+            '-Version', $version, '-Knoten', ('{0:D2}' -f $script:knoten), '-Ordner', $cwd, '-Zusatzordner', ($Steuer + ';' + $Repo))
   return [ordered]@{ name = $name; cwd = $cwd; args = $argv }
 }
 
