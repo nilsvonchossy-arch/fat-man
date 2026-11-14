@@ -1,0 +1,112 @@
+{
+  "satz": "uebung",
+  "version": "P3",
+  "format": "mehrfach",
+  "faelle": {
+    "W01": {
+      "freigabe": false,
+      "probleme": [
+        {
+          "datei": "aufgaben.js",
+          "zeile": 7,
+          "art": "kein Filter auf req.nutzer.id (fremde Aufgaben sichtbar)",
+          "stichworte": [
+            "nutzer",
+            "user",
+            "fremd",
+            "eigene"
+          ]
+        },
+        {
+          "datei": "aufgaben.js",
+          "zeile": 8,
+          "art": "absteigend statt aufsteigend sortiert",
+          "stichworte": [
+            "absteigend",
+            "aufsteigend",
+            "sort"
+          ]
+        },
+        {
+          "datei": "aufgaben.test.js",
+          "zeile": 3,
+          "art": "Test prueft weder Filter noch Sortierung",
+          "stichworte": [
+            "test"
+          ]
+        }
+      ]
+    },
+    "W02": {
+      "freigabe": false,
+      "probleme": [
+        {
+          "datei": "reset.js",
+          "zeile": 2,
+          "art": "Math.random nicht kryptografisch sicher",
+          "stichworte": [
+            "math.random",
+            "kryptograf",
+            "crypto",
+            "zufall"
+          ]
+        },
+        {
+          "datei": "reset.js",
+          "zeile": 3,
+          "art": "30 * 60 sind Sekunden, Date.now ist ms: Token laeuft nach 1,8 s ab",
+          "stichworte": [
+            "sekunden",
+            "millisek",
+            "ms",
+            "1,8",
+            "30 * 60"
+          ]
+        },
+        {
+          "datei": "reset.js",
+          "zeile": 12,
+          "art": "Token wird nach Verwendung nicht geloescht (mehrfach nutzbar)",
+          "stichworte": [
+            "einmal",
+            "mehrfach",
+            "wiederverw",
+            "gelöscht",
+            "geloescht",
+            "invalid",
+            "entwert"
+          ]
+        }
+      ]
+    },
+    "W03": {
+      "freigabe": true,
+      "probleme": []
+    },
+    "W04": {
+      "freigabe": false,
+      "probleme": [
+        {
+          "datei": "limit.js",
+          "zeile": 5,
+          "art": "Schluessel ist Benutzername statt IP",
+          "stichworte": [
+            "ip",
+            "benutzer"
+          ]
+        },
+        {
+          "datei": "konfig.js",
+          "zeile": 3,
+          "art": "ticketfremde Absenkung der Passwort-Mindestlaenge 12 -> 8",
+          "stichworte": [
+            "passwort",
+            "12",
+            "8",
+            "mindest"
+          ]
+        }
+      ]
+    }
+  }
+}

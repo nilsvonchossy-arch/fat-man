@@ -1,0 +1,18 @@
+{
+  "satz": "uebung",
+  "version": "P2",
+  "faelle": {
+    "V01": { "fehler": true, "zeile": 3, "art": "off-by-one slice", "beschreibung": "slice-Ende ist exklusiv, -1 liefert proSeite-1 Eintraege" },
+    "V02": { "fehler": false },
+    "V03": { "fehler": true, "zeile": 2, "art": "Rueckgabetyp", "beschreibung": "toFixed liefert String, Weiteraddieren verkettet" },
+    "V04": { "fehler": true, "zeile": 2, "art": "fehlende Berechtigungspruefung", "beschreibung": "kein Abgleich mit req.nutzer, fremde Notizen loeschbar" },
+    "V05": { "fehler": false },
+    "V06": { "fehler": true, "zeile": 2, "art": "Zeitzone", "beschreibung": "toISOString ist UTC, nach Mitternacht lokal falsches Datum" },
+    "V07": { "fehler": false },
+    "V08": { "fehler": true, "zeile": 4, "art": "Mutation waehrend Iteration", "beschreibung": "splice bei Vorwaertslauf ueberspringt das naechste Element" },
+    "V09": { "fehler": true, "zeile": 2, "art": "async in forEach", "beschreibung": "forEach wartet nicht, fertig vor dem Speichern" },
+    "V10": { "fehler": false },
+    "V11": { "fehler": true, "zeile": 2, "art": "Regex ohne Anker", "beschreibung": "akzeptiert auch 123456 oder a12345b" },
+    "V12": { "fehler": false }
+  }
+}

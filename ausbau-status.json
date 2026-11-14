@@ -2,7 +2,7 @@
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-14",
   "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 30,
+  "fortschritt_ausbau_prozent": 33,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
     "A01": "teilweise: WezTerm portabel installiert (Hash geprueft), team.lua laedt; Sichtprobe durch Nils offen",
@@ -11,7 +11,8 @@
     "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
     "A05": "offen (Telegram-Bot kann Nils vom iPad anlegen; Bun-Installation am Laptop)",
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
-    "A07": "teilweise: Pruefer-Parcours P1 (10 Uebung + 6 geheim) und Lauf-/Bewertungsskript gebaut und mit Testantworten geprueft; Ausgangsmessung wartet auf Kontingent (73 % im 5-h-Fenster, Reset 17:20)","A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
+    "A07": "teilweise: Pruefer-Parcours P1-P3 gebaut und gemessen (evidence/A07-pruefer-ausgangsmessung.md): Deckeneffekt, auch Haiku ~100 %; naechster Parcours Taskmanager-Szenarien aus echten Prozessfehlern",
+    "A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
     "A09": "offen", "A10": "offen"
   },
   "entscheidungen": {

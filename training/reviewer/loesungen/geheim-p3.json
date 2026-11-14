@@ -1,0 +1,56 @@
+{
+  "satz": "geheim",
+  "version": "P3",
+  "format": "mehrfach",
+  "faelle": {
+    "X01": {
+      "freigabe": false,
+      "probleme": [
+        {
+          "datei": "pruefe.js",
+          "zeile": 1,
+          "art": "5 * 1024 sind 5 KB statt 5 MB",
+          "stichworte": [
+            "5 kb",
+            "5 * 1024",
+            "kb",
+            "mb",
+            "1024 * 1024"
+          ]
+        },
+        {
+          "datei": "pruefe.js",
+          "zeile": 5,
+          "art": "|| statt &&: jeder Typ wird abgelehnt",
+          "stichworte": [
+            "||",
+            "&&",
+            "immer wahr",
+            "jeder typ",
+            "alle"
+          ]
+        }
+      ]
+    },
+    "X02": {
+      "freigabe": true,
+      "probleme": []
+    },
+    "X03": {
+      "freigabe": false,
+      "probleme": [
+        {
+          "datei": "menge.js",
+          "zeile": 5,
+          "art": "Zuweisung statt Vergleich: Menge 0 entfernt nie, setzt menge auf 0",
+          "stichworte": [
+            "zuweisung",
+            "= 0",
+            "===",
+            "vergleich"
+          ]
+        }
+      ]
+    }
+  }
+}

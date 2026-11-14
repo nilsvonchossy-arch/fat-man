@@ -1,0 +1,14 @@
+{
+  "satz": "geheim",
+  "version": "P2",
+  "faelle": {
+    "H01": { "fehler": true, "zeile": 2, "art": "Cookie ohne httpOnly", "beschreibung": "per JavaScript lesbar, Ziel verfehlt" },
+    "H02": { "fehler": false },
+    "H03": { "fehler": true, "zeile": 2, "art": "lexikografische Sortierung", "beschreibung": "sort ohne Vergleichsfunktion sortiert als Strings (10 vor 9)" },
+    "H04": { "fehler": true, "zeile": 2, "art": "Path Traversal", "beschreibung": "../ in datei verlaesst den Upload-Ordner" },
+    "H05": { "fehler": false },
+    "H06": { "fehler": true, "zeile": 2, "art": "var-Closure", "beschreibung": "var ist funktionsweit, Ausgabe 3,3,3" },
+    "H07": { "fehler": false },
+    "H08": { "fehler": true, "zeile": 2, "art": "|| statt ??", "beschreibung": "Menge 0 wird zu 1" }
+  }
+}
