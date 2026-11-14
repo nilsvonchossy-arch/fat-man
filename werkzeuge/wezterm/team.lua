@@ -53,13 +53,27 @@ config.font_size = 10.5
 config.line_height = 1.12
 config.harfbuzz_features = { 'calt=1', 'liga=1', 'zero=1' }
 
--- Weltraum-Hintergrund mit feinem Raster (erzeugt von erzeuge-hintergrund.ps1), darueber eine Abdunkelung fuer Lesbarkeit
-local bild = ((wezterm.config_file or ''):match('^(.*[\\/])') or '') .. 'hintergrund.png'
-local f_bild = io.open(bild, 'rb')
-if f_bild then
-  f_bild:close()
+-- Hintergrund: zuerst ein eigenes Bild (hintergrund-eigen.jpg/.png, abgedunkelt), sonst der erzeugte
+-- Weltraum mit feinem Raster (erzeuge-hintergrund.ps1), sonst ein Verlauf.
+local ordner = ((wezterm.config_file or ''):match('^(.*[\\/])') or '')
+local function gibt_es(pfad)
+  local f = io.open(pfad, 'rb')
+  if f then f:close() return true end
+  return false
+end
+local eigen = nil
+for _, n in ipairs({ 'hintergrund-eigen.jpg', 'hintergrund-eigen.jpeg', 'hintergrund-eigen.png' }) do
+  if not eigen and gibt_es(ordner .. n) then eigen = ordner .. n end
+end
+if eigen then
   config.background = {
-    { source = { File = bild }, width = '100%', height = '100%', hsb = { brightness = 1.0 } },
+    { source = { File = eigen }, width = 'Cover', height = 'Cover', horizontal_align = 'Center', vertical_align = 'Middle',
+      hsb = { brightness = 0.30, saturation = 0.95 } },
+    { source = { Color = P.grund }, width = '100%', height = '100%', opacity = 0.30 },
+  }
+elseif gibt_es(ordner .. 'hintergrund.png') then
+  config.background = {
+    { source = { File = ordner .. 'hintergrund.png' }, width = '100%', height = '100%', hsb = { brightness = 1.0 } },
     { source = { Color = P.grund }, width = '100%', height = '100%', opacity = 0.35 },
   }
 else

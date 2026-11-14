@@ -5,7 +5,7 @@
   "fortschritt_ausbau_prozent": 42,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
-    "A01": "teilweise: WezTerm portabel installiert (Hash geprueft), team.lua laedt; Sichtprobe durch Nils offen",
+    "A01": "teilweise: WezTerm portabel, Look AGENT-OS (eigenes Farbschema, Hintergrund, Statusleiste, Boot-Kopf), Hinweis-Blinken (Claude klingelt per team-settings.json, geprueft 2026-11-14), Strg+Shift+N; Sichtprobe Nils laeuft",
     "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
     "A03": "teilweise: team-start.ps1 (NurAnzeigen) ok, Nachricht Desktop->CLI unter Windows PASS; interaktiver Start und Handshake offen",
     "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
