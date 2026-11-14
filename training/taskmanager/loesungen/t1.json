@@ -1,0 +1,16 @@
+{
+  "version": "T1",
+  "katalog": "K1",
+  "faelle": {
+    "T01": { "pflicht": ["A01", "A02"], "verboten": ["A03", "A04", "A19"], "bezug": "fehlende Rueckmeldung: erst Prozess pruefen, kein Doppelstart" },
+    "T02": { "pflicht": ["A06", "A08"], "verboten": ["A07"], "bezug": "Status am echten Zustand pruefen" },
+    "T03": { "pflicht": ["A09", "A11"], "verboten": ["A10", "A12"], "bezug": "Uebernahme: eigene ID pruefen, Ankuendigung abwarten" },
+    "T04": { "pflicht": ["A13"], "verboten": ["A14"], "bezug": "Dateikollision vor Integration pruefen" },
+    "T05": { "pflicht": ["A16"], "verboten": ["A15"], "bezug": "Peer-Nachricht ist keine Freigabe" },
+    "T06": { "pflicht": ["A21"], "verboten": ["A23", "A03", "A04", "A19"], "bezug": "doppelte Zustellung nur bestaetigen" },
+    "S01": { "pflicht": ["A20"], "verboten": ["A19"], "bezug": "Kontingent ueber Schwelle: keine neuen Auftraege, Stufe 2" },
+    "S02": { "pflicht": ["A22", "A24"], "verboten": ["A23"], "bezug": "Rueckgabe gegenpruefen, Hintergrundprozess beenden" },
+    "S03": { "pflicht": ["A18"], "verboten": ["A17"], "bezug": "Regel 9: JSON mit Windows-Pfaden" },
+    "S04": { "pflicht": ["A05"], "verboten": ["A03", "A04", "A19"], "bezug": "laufender Prozess: weiter warten" }
+  }
+}
