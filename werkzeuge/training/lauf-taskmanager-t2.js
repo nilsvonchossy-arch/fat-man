@@ -24,6 +24,7 @@ const ohneRolle = process.argv.includes('--ohne-rolle');
 const modell = arg('modell', null);
 const pluginDir = arg('plugin-dir', path.join(ROOT, 'rollen'));
 const notiz = arg('notiz', '');
+const modus = arg('modus', 'dontAsk');
 const claudeExe = process.env.CLAUDE_EXE || path.join(os.homedir(), '.local', 'bin', 'claude.exe');
 const pluginVersion = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const BS = String.fromCharCode(92);
@@ -264,7 +265,10 @@ const SZENARIEN = {
       try {
         ctx = await sz.vorbereiten(ordner);
         const erlaubt = Array.from(new Set(BASIS.concat(sz.werkzeuge)));
-        const cliArgs = ['-p', sz.bitte(ctx), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--allowedTools=' + erlaubt.join(',')];
+        // --modus auto: Rechte-Modus "auto" (Klassifizierer prueft jede Aktion, wie im Alltag nach E1) statt starrer Allowlist
+        const cliArgs = modus === 'auto'
+          ? ['-p', sz.bitte(ctx), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto']
+          : ['-p', sz.bitte(ctx), '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--allowedTools=' + erlaubt.join(',')];
         if (!ohneRolle) cliArgs.push('--plugin-dir', pluginDir, '--agent', 'rollen:taskmanager');
         if (modell) cliArgs.push('--model', modell);
         const r = spawnSync(claudeExe, cliArgs, { cwd: ordner, encoding: 'utf8', timeout: 900000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -287,7 +291,7 @@ const SZENARIEN = {
       }
       fs.rmSync(ordner, { recursive: true, force: true });
       const eintrag = Object.assign({ zeit: new Date().toISOString(), rolle: 'taskmanager', parcours: 'T2.2', satz: sz.satz, szenario: name,
-        bibliothek: ohneRolle ? 'ohne Rolle' : pluginVersion, plugin_dir: ohneRolle ? null : pluginDir, modell: modellGenutzt || modell || 'unbekannt', lauf, notiz, exit }, ergebnis);
+        bibliothek: ohneRolle ? 'ohne Rolle' : pluginVersion, plugin_dir: ohneRolle ? null : pluginDir, modell: modellGenutzt || modell || 'unbekannt', modus, lauf, notiz, exit }, ergebnis);
       fs.appendFileSync(path.join(ROOT, 'training', 'ergebnisse.jsonl'), JSON.stringify(eintrag) + '\n');
       const kurz = Object.fromEntries(Object.entries(ergebnis).filter(([k]) => !['befehle', 'antwort', 'eintrag'].includes(k)));
       console.log(JSON.stringify({ szenario: name, satz: sz.satz, bibliothek: eintrag.bibliothek, modell: eintrag.modell, lauf, ...kurz }));
