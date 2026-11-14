@@ -53,3 +53,9 @@ Abgebende Sitzung: „Claude-Bauplan Einrichtung“ `local_fb1aaccb-21a5-4744-98
    - Messen auf Übung und geheim.
    - Übernahme nur, wenn geheim nicht schlechter ist. Dann Bibliothek 1.1.0 mit Integrator, CHANGELOG und Tag.
 4. Wenn Nils am Laptop ist: Sichtprobe Layout (`team-start.ps1 -Projekt agent-demo`), danach WSL2 (Neustart am Ende!), Bun und Telegram.
+
+## Nachtrag 2026-11-15, 00:30 (vor Neustart für WSL2)
+- A01 PASS (Look AGENT-OS, eigenes Bild), A03 PASS (echter Teamstart + Handshake, `evidence/A03-teamstart-cli.md`), A05 teilweise (Bun 1.4.4, Telegram-Funk `C:\dev\agent-funk`, Hin-und-Rück PASS, `evidence/A05-telegram-bun.md`).
+- WSL 3.0.5 installiert, Virtualisierung in der Firmware an, **Neustart ausstehend**. Ubuntu ist noch **nicht** installiert ("keine Distributionen").
+- Nach dem Neustart: `wsl --status` prüfen → `wsl --install -d Ubuntu` (ohne Admin). Den Linux-Benutzer und das Passwort legt Nils selbst an. Danach Schutzvorlage `vorlagen\schutz\wsl-dauerlauf-settings.json` und Proben (A04).
+- Starter für Nils: `werkzeuge\team-start.cmd <projekt>`, `werkzeuge\telegram-start.cmd`. Die ExecutionPolicy sperrt `.ps1` direkt.

@@ -8,7 +8,7 @@
     "A01": "PASS: WezTerm portabel, Look AGENT-OS (Farbschema, eigenes Hintergrundbild, Statusleiste, Boot-Kopf), Hinweis-Blinken (Claude klingelt per team-settings.json), Strg+Shift+N; Sichtprobe von Nils abgenommen 2026-11-14 (\"Passt so\")",
     "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
     "A03": "PASS: echter Teamstart agent-demo (4 Rollen, WezTerm, auto), Handshake CLI<->CLI unter Windows, Regel 11/14 wirksam, Blinken im Ernstfall (evidence/A03-teamstart-cli.md)",
-    "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
+    "A04": "teilweise: WSL 3.0.5 installiert, Virtualisierung an, Neustart ausstehend; Ubuntu noch nicht installiert",
     "A05": "teilweise: Bun 1.4.4 (Hash geprueft), Telegram-Plugin nur in agent-funk aktiv, Kopplung allowlist, Hin-und-Rueck-Test PASS (evidence/A05-telegram-bun.md); offen: Anbindung ans Team, Push-Probe",
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
     "A07": "teilweise: Pruefer P1-P3 (Deckeneffekt); Taskmanager T1 (Katalog, kein Nutzen messbar), T2.2 handelnd: Rolle 12/14 vs ohne 5/14; TR-001 (R-001) INCONCLUSIVE, v3 geplant (lernen/vergleiche/TR-001-ergebnis.md)",
@@ -24,7 +24,7 @@
     "E5_tarif": "bei Pro bleiben, nach A09 neu bewerten",
     "quelle": "entscheidungen.md, Nils 2026-11-14"
   },
-  "naechste_nutzerhandlung": "WSL2 installieren (UAC), dann Neustart; danach Ubuntu-Benutzer anlegen",
+  "naechste_nutzerhandlung": "Laptop neu starten, dann im Chat Claude-Bauplan Einrichtung: neu gestartet",
   "grenzen_jetzt": [
     "Nils nur per iPad/Remote Control: keine neuen Sitzungen, keine Installationen mit Laptop-Bestaetigung",
     "TT Clipping unberuehrt"
