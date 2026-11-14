@@ -21,19 +21,19 @@ local config = wezterm.config_builder()
 -- Farben im Stil "Lagebild": tiefes Nachtschwarz, warme helle Schrift, Pfirsich als Hauptakzent
 local P = {
   grund = '#0b0d12', flaeche = '#151821', flaeche2 = '#1d212d', linie = '#262b38',
-  text = '#ece9e4', leise = '#8a8f9c',
-  pfirsich = '#f4a271', rot = '#ef6f7a', gelb = '#f2b84b', gruen = '#7fcf8a',
-  blau = '#6aa8f0', violett = '#a594f5', tuerkis = '#5fc8d8',
+  text = '#f7f5f1', leise = '#b4bccc',
+  pfirsich = '#ffb385', rot = '#ff8a95', gelb = '#ffcf63', gruen = '#92e8a0',
+  blau = '#86beff', violett = '#bcaeff', tuerkis = '#72e0f0',
 }
 
 config.color_schemes = {
   ['Lagebild'] = {
     background = P.grund, foreground = P.text,
     cursor_bg = P.pfirsich, cursor_fg = P.grund, cursor_border = P.pfirsich,
-    selection_bg = '#2c3242', selection_fg = P.text,
+    selection_bg = '#3a4260', selection_fg = P.text,
     scrollbar_thumb = P.linie, split = P.linie,
-    ansi = { P.flaeche, P.rot, P.gruen, P.gelb, P.blau, P.violett, P.tuerkis, '#d9d6cf' },
-    brights = { '#4a5060', '#ff8f98', '#9fe3a8', '#ffd27a', '#94c1ff', '#c2b6ff', '#8ee0ec', '#ffffff' },
+    ansi = { P.flaeche, P.rot, P.gruen, P.gelb, P.blau, P.violett, P.tuerkis, '#e6e3dc' },
+    brights = { '#9aa3b8', '#ffa8b0', '#b0f0b9', '#ffdf8f', '#a8d0ff', '#d2c8ff', '#a0ecf6', '#ffffff' },
     visual_bell = '#3a2618',
     tab_bar = {
       background = P.grund,
@@ -68,8 +68,8 @@ end
 if eigen then
   config.background = {
     { source = { File = eigen }, width = 'Cover', height = 'Cover', horizontal_align = 'Center', vertical_align = 'Middle',
-      hsb = { brightness = 0.30, saturation = 0.95 } },
-    { source = { Color = P.grund }, width = '100%', height = '100%', opacity = 0.30 },
+      hsb = { brightness = 0.22, saturation = 0.85 } },
+    { source = { Color = P.grund }, width = '100%', height = '100%', opacity = 0.40 },
   }
 elseif gibt_es(ordner .. 'hintergrund.png') then
   config.background = {
@@ -87,7 +87,7 @@ config.tab_bar_at_bottom = false
 config.show_new_tab_button_in_tab_bar = false
 config.hide_tab_bar_if_only_one_tab = false
 config.tab_max_width = 40
-config.inactive_pane_hsb = { saturation = 0.7, brightness = 0.55 }
+config.inactive_pane_hsb = { saturation = 0.85, brightness = 0.8 }
 config.window_padding = { left = 16, right = 16, top = 12, bottom = 8 }
 config.default_cursor_style = 'BlinkingBar'
 config.cursor_blink_rate = 650

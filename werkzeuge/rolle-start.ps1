@@ -20,11 +20,11 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $e = [char]27
 function Rgb($hex) { $r = [Convert]::ToInt32($hex.Substring(1, 2), 16); $g = [Convert]::ToInt32($hex.Substring(3, 2), 16); $b = [Convert]::ToInt32($hex.Substring(5, 2), 16); "$e[38;2;$r;$g;${b}m" }
-$farben = @{ orchestrator = '#f4a271'; taskmanager = '#a594f5'; developer = '#5fc8d8'; reviewer = '#f2b84b'; tester = '#7fcf8a'; integrator = '#6aa8f0'; improvement = '#ef6f7a'; council = '#c9c5bd'; pareto = '#c9c5bd' }
+$farben = @{ orchestrator = '#ffb385'; taskmanager = '#bcaeff'; developer = '#72e0f0'; reviewer = '#ffcf63'; tester = '#92e8a0'; integrator = '#86beff'; improvement = '#ff8a95'; council = '#e6e3dc'; pareto = '#e6e3dc' }
 $symbole = @{ orchestrator = [char]0x25C6; taskmanager = [char]0x25A3; developer = [char]0x25B6; reviewer = [char]0x25C9; tester = [char]0x25B2; integrator = [char]0x2B22; improvement = [char]0x2726; council = [char]0x25CE; pareto = [char]0x25CE }
 $f = if ($farben[$Rolle]) { Rgb $farben[$Rolle] } else { Rgb '#ece9e4' }
 $sym = if ($symbole[$Rolle]) { $symbole[$Rolle] } else { [char]0x25C6 }
-$leise = Rgb '#5d6373'; $hell = Rgb '#ece9e4'; $aus = "$e[0m"; $fett = "$e[1m"
+$leise = Rgb '#b4bccc'; $hell = Rgb '#f7f5f1'; $aus = "$e[0m"; $fett = "$e[1m"
 
 $Host.UI.RawUI.WindowTitle = $Name
 $zeit = Get-Date -Format 'HH:mm:ss'
