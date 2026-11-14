@@ -42,6 +42,13 @@ if ($Innen) {
   return
 }
 
+# Das Plugin liest .env nur mit LF-Zeilenenden (Windows-Editor speichert CRLF) -> still angleichen, Inhalt bleibt ungelesen
+$envDatei = Join-Path $env:USERPROFILE '.claude\channels\telegram\.env'
+if (Test-Path $envDatei) {
+  $roh = [IO.File]::ReadAllText($envDatei)
+  if ($roh -match "`r") { [IO.File]::WriteAllText($envDatei, ($roh -replace "`r`n", "`n" -replace "`r", "`n"), (New-Object System.Text.UTF8Encoding($false))) }
+  Remove-Variable roh
+}
 if (-not (Test-Path (Join-Path $Ordner '.claude\settings.local.json'))) { throw "Funk-Ordner nicht eingerichtet: $Ordner (claude plugin enable telegram@claude-plugins-official --scope local)" }
 $team = [ordered]@{ titel = 'Telegram-Funk'; projekt = (Split-Path $Projektordner -Leaf); worker_anzahl = 0; fenster = @(
   [ordered]@{ name = 'telegram'; cwd = $Ordner; args = @('powershell.exe', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File',
