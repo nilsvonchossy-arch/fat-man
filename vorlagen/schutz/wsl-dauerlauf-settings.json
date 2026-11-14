@@ -31,7 +31,21 @@
       "Read(~/.ssh/**)",
       "Read(**/.env)",
       "Edit(**/.env)",
-      "Write(**/.env)"
+      "Edit(//mnt/**)",
+      "Edit(~/.bashrc)",
+      "Edit(~/.profile)",
+      "Edit(~/.claude/**)",
+      "Edit(~/.ssh/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "python3 /mnt/c/dev/agent-bibliothek/vorlagen/schutz/nur-im-projekt.py" }
+        ]
+      }
     ]
   },
   "crossSessionInbound": "accept"
