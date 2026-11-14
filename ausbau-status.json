@@ -2,13 +2,17 @@
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-14",
   "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 17,
+  "fortschritt_ausbau_prozent": 27,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
-    "A01": "offen (braucht E2 und Freigabe der Installation am Laptop)",
+    "A01": "teilweise: WezTerm portabel installiert (Hash geprueft), team.lua laedt; Sichtprobe durch Nils offen",
     "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
-    "A03": "offen", "A04": "offen", "A05": "offen", "A06": "offen",
-    "A07": "offen", "A08": "offen", "A09": "offen", "A10": "offen"
+    "A03": "teilweise: team-start.ps1 (NurAnzeigen) ok, Nachricht Desktop->CLI unter Windows PASS; interaktiver Start und Handshake offen",
+    "A04": "vorbereitet: WSL-Schutzvorlage; WSL2-Installation braucht Nils am Laptop (Neustart)",
+    "A05": "offen (Telegram-Bot kann Nils vom iPad anlegen; Bun-Installation am Laptop)",
+    "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
+    "A07": "offen", "A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
+    "A09": "offen", "A10": "offen"
   },
   "entscheidungen": {
     "E1_rechte": "WSL2 + Sandbox + bypass fuer Dauerlaeufe; auto nativ im Alltag",
