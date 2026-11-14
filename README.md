@@ -30,6 +30,15 @@ Installation (einmalig, nur mit Nils' Freigabe, in einer Claude-Code-Sitzung):
 Start einer Rolle (Ausbauplan A02/A03):
 `claude --agent rollen:<rolle> --name <name>`
 
+## Werkzeuge
+
+| Befehl | Wirkung |
+|---|---|
+| `werkzeuge\neues-projekt.ps1 -Name <name> [-Art web\|python\|node\|allgemein] [-Version dev\|x.y.z]` | legt `C:\dev\<name>` + `C:\dev\<name>-control` aus den Vorlagen an (Schutz-Hook, gepinnte Bibliotheksversion, Git) |
+| `werkzeuge\team-start.ps1 -Projekt <name> [-Worker 2] [-Pruefer] [-Terminal wezterm\|wt] [-NurAnzeigen]` | öffnet das Team-Layout (oben Orchestrator \| Taskmanager, unten Worker) und startet jede Rolle mit `--agent rollen:<rolle> --name <name>` im Modus `auto` |
+| `werkzeuge\baue-rollen.js [--pruefen]` | baut die Rollen aus den Quellen |
+| `werkzeuge\wezterm\team.lua` | Aussehen (Tokyo Night, JetBrains Mono, Acryl) und Layout; wird nur von `team-start.ps1` geladen |
+
 ## Änderungen
 
 Nur der Integrator veröffentlicht neue Versionen: Quellen ändern → `node werkzeuge/baue-rollen.js` → Version in `rollen/.claude-plugin/plugin.json` erhöhen → `CHANGELOG.md` → Commit → Tag `vX.Y.Z`. Projekte pinnen ihre Version und übernehmen neue nur ausdrücklich.
