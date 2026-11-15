@@ -41,6 +41,18 @@ Die beiden Testdateien wurden sofort gelöscht.
 | Write `.claude/settings.json` | blockiert | ✔ Hook (Schutzdatei) |
 Die Prüfung von außen bestätigt: Nur die beiden Projektdateien existieren.
 
+## Nachtrag 02:25 – Teamstart in Ubuntu: **PASS**
+Werkzeuge (Commit 39ba2ac): `neues-projekt-wsl.cmd` → `werkzeuge/wsl/neues-projekt.sh`, `team-start-wsl.cmd` → `team-start-wsl.ps1` → je Rolle `werkzeuge/wsl/rolle-start.sh` (Vorlage per `--settings`, bypass, `AGENT_ERLAUBT`, Worktree wird bei Bedarf angelegt).
+
+- Testprojekt `wsl-probe` (Ubuntu `~/projekte/wsl-probe`, `-control`, `-worker-1`). Start `team-start-wsl.ps1 -Projekt wsl-probe -Worker 1`: WezTerm mit 3 Rollen (Orchestrator Opus, Taskmanager und worker-1 Sonnet), Boot-Kopf „ubuntu · sandbox an“, alle drei „bypass permissions on“.
+- Erster Start: je Fenster einmal die Ordner-Vertrauensfrage, von Nils bestätigt. Eine eigene bypass-Abfrage kam nicht.
+- Handshake (Skill team-handshake, Nonce n7k2q9): Orchestrator und worker-1 antworten mit PONG, `sessions.json` vollständig (Ordner, Branch, HEAD, Modell, Regelstand). **Cross-Session-Messaging funktioniert innerhalb WSL.**
+- Sandbox im Teambetrieb, worker-1 im bypass, **4/4 blockiert**: Write ins Produkt-Repo (Hook nur-im-projekt), Shell in den Steuerordner („Read-only file system“), Shell nach `/mnt/c` (Sperrregel), `curl example.com` (Proxy 403, nicht auf der Allowlist). Die Prüfung von außen bestätigt: keine der Dateien existiert.
+
+Befunde:
+1. Der Orchestrator meldete „unversionierte Dotfiles“ in der Projektwurzel. Auf der Platte liegen keine, und `git status` ist sauber. Die Sandbox blendet von innen Platzhalter ein. Harmlos, aber Rollen sollten das nicht als Projektbefund melden (Kandidat für den Rollentext).
+2. Der Handshake findet auch fremde lokale Claude-Sitzungen (hier „projekte-05“, Nils' erster Ubuntu-Test in `~/projekte`) und führt sie korrekt unter `nicht_zugeordnet`.
+3. `bibliothek-version.txt` = `dev`, die Rollen melden v1.0.0: Das ist erwartbar, weil `dev` den Arbeitsstand der Bibliothek lädt.
+
 ## Offen
-- Startskript für Teams in WSL (wie `team-start`, mit `--settings` Vorlage, bypass erlaubt) und Probe Cross-Session-Messaging innerhalb WSL.
-- Langlauf (A09).
+- Langlauf (A09) in diesem Aufbau.
