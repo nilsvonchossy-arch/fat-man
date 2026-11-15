@@ -11,3 +11,4 @@ Jeder erkannte Kandidat bekommt sofort eine eigene Datei `R-nnn-<stichwort>.md` 
 | R-005 | Zustellquittung für Funk | funk-bote, Taskmanager | A09, A06 | Kandidat |
 | R-006 | Übergabe vor Meilenstein-Ende prüfen | Taskmanager | A06 M1 | Kandidat |
 | R-007 | Warnung bei gleichnamigen Teams | team-start-wsl | A09 | Kandidat (Fenstertitel schon umgesetzt) |
+| R-008 | Browser-Zeitfenster nur für Leistungsmessungen, Fotos parallel | Taskmanager, Worker, Tester | A06 M2 | Kandidat |
