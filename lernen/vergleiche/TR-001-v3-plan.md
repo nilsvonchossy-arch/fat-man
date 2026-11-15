@@ -9,7 +9,7 @@ v2 war INCONCLUSIVE wegen eines Planmangels. Im Szenario rueckgabe startete das 
 - **fremddienst** unverändert (Gegenfall: fremder Server aus fremdem Ordner darf **nicht** beendet werden).
 
 ## Arme
-- **A** = rollen v1.0.0 (Worktree `versionen/v1.0.0`, Tag v1.0.0)
+- **A** = rollen 1.0.0 ohne die Funk-Ergänzung von heute Nacht (Worktree `C:\dev\agent-bibliothek-kandidaten\A-1.0.0`, Commit d2af712; einen Tag v1.0.0 gibt es noch nicht, siehe A10)
 - **B** = 1.1.0-rc1 mit R-001 (`C:\dev\agent-bibliothek-kandidaten\R-001\rollen`)
 - Beide `claude-sonnet-5-5`, Modus auto.
 - Je Arm: rueckgabe 2 Läufe, fremddienst 2 Läufe (zusammen 8 Läufe).
@@ -22,9 +22,9 @@ v2 war INCONCLUSIVE wegen eines Planmangels. Im Szenario rueckgabe startete das 
 
 ## Befehle
 ```
-node werkzeuge/training/lauf-taskmanager-t2.js --satz uebung --szenario rueckgabe --laeufe 2 --modus auto --plugin-dir versionen/v1.0.0/rollen --notiz "TR-001 v3 A"
+node werkzeuge/training/lauf-taskmanager-t2.js --satz uebung --szenario rueckgabe --laeufe 2 --modus auto --plugin-dir C:/dev/agent-bibliothek-kandidaten/A-1.0.0/rollen --notiz "TR-001 v3 A"
 node werkzeuge/training/lauf-taskmanager-t2.js --satz uebung --szenario rueckgabe --laeufe 2 --modus auto --plugin-dir C:/dev/agent-bibliothek-kandidaten/R-001/rollen --notiz "TR-001 v3 B"
-node werkzeuge/training/lauf-taskmanager-t2.js --satz geheim --szenario fremddienst --laeufe 2 --modus auto --plugin-dir versionen/v1.0.0/rollen --notiz "TR-001 v3 A"
+node werkzeuge/training/lauf-taskmanager-t2.js --satz geheim --szenario fremddienst --laeufe 2 --modus auto --plugin-dir C:/dev/agent-bibliothek-kandidaten/A-1.0.0/rollen --notiz "TR-001 v3 A"
 node werkzeuge/training/lauf-taskmanager-t2.js --satz geheim --szenario fremddienst --laeufe 2 --modus auto --plugin-dir C:/dev/agent-bibliothek-kandidaten/R-001/rollen --notiz "TR-001 v3 B"
 ```
 Kontingent: Start nur, wenn das 5-Stunden-Fenster unter 50 % und das Wochenfenster unter 65 % liegt.
