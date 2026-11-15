@@ -21,7 +21,8 @@ case "$ROLLE" in
   improvement) F='255;138;149'; S='✦' ;; *) F='230;227;220'; S='◎' ;;
 esac
 C="\e[38;2;${F}m"; L="\e[38;2;180;188;204m"; R="\e[0m"; B="\e[1m"
-printf '\033]0;%s\007' "$NAME"
+# Titel mit Projekt: sonst sehen zwei offene Teams gleich aus ("taskmanager") und Eingaben landen im falschen Fenster (A09)
+printf '\033]0;%s · %s\007' "$NAME" "$PROJEKT"
 echo
 echo -e "  ${C}╭──────────────────────────────────────────────────╮${R}"
 echo -e "  ${C}│ ${B}${S} ${NAME^^}${R}   ${L}node ${KNOTEN} · ${PROJEKT} · ubuntu${R}"
@@ -29,8 +30,20 @@ echo -e "  ${C}│   ${L}modus ${MODUS} · sandbox an · $(date +%T)${R}"
 echo -e "  ${C}╰──────────────────────────────────────────────────╯${R}"
 
 export AGENT_ERLAUBT="$ERLAUBT"
+# Fuer die Statuszeile (werkzeuge/wsl/verbrauch-zeile.py): Verbrauch landet in <steuer>/verbrauch/
+export AGENT_NAME="$NAME" AGENT_STEUER="$HOME/projekte/$PROJEKT-control"
 if [ "$MODUS" = bypass ]; then RECHTE=(--dangerously-skip-permissions); else RECHTE=(--permission-mode auto); fi
+# Optionaler Startauftrag: <steuer>/startauftraege/<name>.txt wird einmal als erste Eingabe uebergeben und danach
+# nach startauftraege/benutzt/ verschoben (z. B. Wiederaufnahme nach geplanter Unterbrechung).
+START=()
+AUFTRAG="$AGENT_STEUER/startauftraege/$NAME.txt"
+if [ -f "$AUFTRAG" ]; then
+  START=("$(cat "$AUFTRAG")")
+  mkdir -p "$AGENT_STEUER/startauftraege/benutzt"
+  mv "$AUFTRAG" "$AGENT_STEUER/startauftraege/benutzt/$NAME-$(date +%Y%m%d-%H%M%S).txt"
+  echo -e "  ${L}Startauftrag uebergeben (${AUFTRAG##*/})${R}"
+fi
 claude --plugin-dir "$PLUGINDIR" --agent "rollen:$ROLLE" --name "$NAME" \
-  --settings "$BIB/vorlagen/schutz/wsl-dauerlauf-settings.json" "${RECHTE[@]}"
+  --settings "$BIB/vorlagen/schutz/wsl-dauerlauf-settings.json" "${RECHTE[@]}" "${START[@]}"
 echo -e "${L}Sitzung beendet.${R}"
 exec bash -l

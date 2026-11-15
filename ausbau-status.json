@@ -1,8 +1,8 @@
 {
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-15",
-  "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 84,
+  "ausfuehrende_sitzung": "local_e02c1d46-3102-4586-a989-9c64ee23c961 (A09 Langlauf); vorher local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
+  "fortschritt_ausbau_prozent": 89,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
     "A01": "PASS: WezTerm portabel, Look AGENT-OS (Farbschema, eigenes Hintergrundbild, Statusleiste, Boot-Kopf), Hinweis-Blinken (Claude klingelt per team-settings.json), Strg+Shift+N; Sichtprobe von Nils abgenommen 2026-11-14 (\"Passt so\")",
@@ -13,7 +13,7 @@
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
     "A07": "teilweise: Trainingsplan fuer alle 9 Rollen (training/TRAININGSPLAN.md). Pruefer P1-P3 und Entwickler D1-D3 (Einzelaufgaben, Widerspruch, Umfangsfalle) jeweils 100 % = Deckeneffekt; Folgerung: Teamparcours TP1 zusammen mit A09. Taskmanager T2.2 Rolle 12/14 vs ohne 5/14; TR-001 v3 INCONCLUSIVE (beide Arme wollen den Server beenden, Modus auto verweigert; lernen/vergleiche/TR-001-ergebnis.md)",
     "A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
-    "A09": "offen",
+    "A09": "PASS (Handy-Empfang aller 3 Funk-Berichte von Nils am 2026-11-15 bestaetigt): TP1 tp1-kassenbuch in Ubuntu, 5 Rollen, 7/7 Auftraege DONE mit Pruefer-PASS, geheime Tests 26/26, Register=Git, kein Doppelschreiber, geplante Pause+Wiederaufnahme PASS, Verbrauch gemessen (5 h 12->51 %, Woche 62->68 %), 3 Funk-Berichte zugestellt; Grenzen: nur 15 min aktiver Lauf statt 2-4 h, T7-Widerspruch als Stufe 1 entschieden, Funk-Fehler ordner.txt vom Beobachter behoben; Empfehlung 2 Worker + 1 Pruefer bei Pro (evidence/A09-langlauf-tp1.md)",
     "A10": "offen"
   },
   "entscheidungen": {
@@ -24,7 +24,7 @@
     "E5_tarif": "bei Pro bleiben, nach A09 neu bewerten",
     "quelle": "entscheidungen.md, Nils 2026-11-14"
   },
-  "naechste_nutzerhandlung": "Nils: im neuen Chat Startfreigabe geben fuer A09 Langlauf im Ubuntu-Team (zugleich Teamparcours TP1), danach A06 goal-engine-Probe",
+  "naechste_nutzerhandlung": "A06 goal-engine-Probe (Freigabe Nils); E5 Tarif nach A09 neu bewertet: bei Pro bleiben (evidence/A09-langlauf-tp1.md)",
   "grenzen_jetzt": [
     "Bypass nur in Ubuntu-Sandbox (E1)",
     "TT Clipping unberuehrt"

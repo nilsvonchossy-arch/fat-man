@@ -87,8 +87,9 @@ if (Test-Path (Join-Path $HOME '.claude\channels\telegram\.env')) {
   New-Item -ItemType Directory -Force -Path $funkHeim | Out-Null
   $funkListe = Join-Path $funkHeim 'ordner.txt'
   $unc = '\\wsl.localhost\' + $Distro + ($Steuer -replace '/', '\')
-  $alt = if (Test-Path $funkListe) { @([IO.File]::ReadAllLines($funkListe) | Where-Object { $_.Trim() }) } else { @() }
-  if ($alt -notcontains $unc) { [IO.File]::WriteAllLines($funkListe, [string[]]($alt + $unc)) }
+  # @(...) aussen: sonst macht PowerShell aus einer einzigen Zeile einen String, und "+" verkettet Text statt Zeilen
+  $alt = @(if (Test-Path $funkListe) { [IO.File]::ReadAllLines($funkListe) | Where-Object { $_.Trim() } })
+  if ($alt -notcontains $unc) { [IO.File]::WriteAllLines($funkListe, [string[]](@($alt) + @($unc))) }
   Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\funk-bote.ps1'))
 }
 $env:AGENT_TEAM = $teamDatei

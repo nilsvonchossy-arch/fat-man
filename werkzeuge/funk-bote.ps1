@@ -85,7 +85,8 @@ $Pfeil = [char]0x2192
 
 function Baue-Text($m, [string]$datei) {
   $stufe = "$($m.stufe)".Trim()
-  $kopf = if ($stufe -eq '3') { "$Rot Stufe 3" } else { "$Warn Stufe $stufe" }
+  $bericht = ($stufe -eq 'bericht')
+  $kopf = if ($bericht) { [char]::ConvertFromUtf32(0x1F4CB) + ' Bericht' } elseif ($stufe -eq '3') { "$Rot Stufe 3" } else { "$Warn Stufe $stufe" }
   $p = [char]0x00B7
   $zeilen = @(('{0} {3} {1} {3} {2}' -f $kopf, $m.projekt, $m.rolle, $p))
   if ($m.frage) { $zeilen += ''; $zeilen += "$($m.frage)" }
@@ -93,8 +94,8 @@ function Baue-Text($m, [string]$datei) {
   if ($m.voreinstellung) { $zeilen += ('Ohne Antwort: ' + $m.voreinstellung) }
   if ($m.frist) { $zeilen += ('Frist: ' + $m.frist) }
   $zeilen += ''
-  $zeilen += ("$Pfeil Antwort bitte im Terminal (Fenster {0})." -f $(if ($m.rolle) { $m.rolle } else { 'taskmanager' }))
-  $t = ($zeilen -join "`n")
+  if (-not $bericht) { $zeilen += ("$Pfeil Antwort bitte im Terminal (Fenster {0})." -f $(if ($m.rolle) { $m.rolle } else { 'taskmanager' })) }
+  $t =($zeilen -join "`n")
   if ($t.Length -gt 1500) { $t = $t.Substring(0, 1500) + ' ...' }
   return $t
 }

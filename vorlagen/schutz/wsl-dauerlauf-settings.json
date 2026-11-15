@@ -16,7 +16,8 @@
         "~/.ssh",
         "~/.aws",
         "~/.config/gh",
-        "~/.git-credentials"
+        "~/.git-credentials",
+        "/mnt/c/dev/agent-training-geheim"
       ]
     }
   },
@@ -29,6 +30,7 @@
       "Bash(curl * | sh)",
       "Bash(curl * | bash)",
       "Read(~/.ssh/**)",
+      "Read(//mnt/c/dev/agent-training-geheim/**)",
       "Read(**/.env)",
       "Edit(**/.env)",
       "Edit(//mnt/**)",
@@ -48,6 +50,7 @@
       }
     ]
   },
+  "statusLine": { "type": "command", "command": "python3 /mnt/c/dev/agent-bibliothek/werkzeuge/wsl/verbrauch-zeile.py" },
   "crossSessionInbound": "accept",
   "preferredNotifChannel": "terminal_bell"
 }
