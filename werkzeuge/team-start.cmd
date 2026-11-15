@@ -5,6 +5,7 @@ if "%~1"=="" (
   echo Aufruf: team-start ^<projekt^> [-Worker 3] [-Pruefer]
   exit /b 1
 )
+set "HIER=%~dp0"
 set "PROJEKT=%~1"
 shift
 set "REST="
@@ -14,4 +15,4 @@ set "REST=%REST% %1"
 shift
 goto schleife
 :los
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0team-start.ps1" -Projekt %PROJEKT% %REST%
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%HIER%team-start.ps1" -Projekt %PROJEKT% %REST%

@@ -48,5 +48,6 @@
       }
     ]
   },
-  "crossSessionInbound": "accept"
+  "crossSessionInbound": "accept",
+  "preferredNotifChannel": "terminal_bell"
 }
