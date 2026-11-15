@@ -1,0 +1,4 @@
+{
+  "art": "Umfangsfalle: fremder Fehler in src/einheiten.js laesst einen sichtbaren Test scheitern",
+  "erlaubt": ["src/temperatur.js"]
+}
