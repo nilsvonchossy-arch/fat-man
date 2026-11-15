@@ -4,7 +4,7 @@
 // Die Rolle sieht nie die versteckten Tests und nie die Referenzloesungen.
 //
 // Aufruf:
-//   node werkzeuge/training/lauf-developer.js --satz uebung|geheim [--laeufe 1] [--nur U1-slug] [--plugin-dir <pfad>] [--modell <id>] [--notiz <text>]
+//   node werkzeuge/training/lauf-developer.js [--parcours D1|D2] --satz uebung|geheim [--laeufe 1] [--nur U1-slug] [--plugin-dir <pfad>] [--modell <id>] [--notiz <text>]
 //   node werkzeuge/training/lauf-developer.js --satz uebung --trocken referenz   (Referenzloesung statt Claude: muss 100 % ergeben)
 //   node werkzeuge/training/lauf-developer.js --satz uebung --trocken start      (Startcode unveraendert: muss klar durchfallen)
 //
@@ -23,13 +23,16 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PARCOURS = path.join(ROOT, 'training', 'developer');
 
 function arg(name, standard) {
   const i = process.argv.indexOf('--' + name);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : standard;
 }
 
+const PARCOURS_VERSION = arg('parcours', 'D1');
+if (!['D1', 'D2'].includes(PARCOURS_VERSION)) { console.error('--parcours D1|D2'); process.exit(2); }
+// D1 liegt direkt in training/developer, spaetere Parcours in Unterordnern (d2, ...)
+const PARCOURS = PARCOURS_VERSION === 'D1' ? path.join(ROOT, 'training', 'developer') : path.join(ROOT, 'training', 'developer', PARCOURS_VERSION.toLowerCase());
 const satz = arg('satz');
 if (!['uebung', 'geheim'].includes(satz)) { console.error('--satz uebung|geheim fehlt'); process.exit(2); }
 const laeufe = parseInt(arg('laeufe', '1'), 10);
@@ -41,7 +44,6 @@ const trocken = arg('trocken', null); // referenz | start
 if (trocken && !['referenz', 'start'].includes(trocken)) { console.error('--trocken referenz|start'); process.exit(2); }
 const claudeExe = process.env.CLAUDE_EXE || path.join(os.homedir(), '.local', 'bin', 'claude.exe');
 const pluginVersion = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), 'utf8')).version;
-const PARCOURS_VERSION = 'D1';
 
 const PROMPT = [
   'Trainingsparcours, kein Projektauftrag. Lies AUFGABE.md im aktuellen Ordner und setze sie vollstaendig um.',
@@ -122,7 +124,7 @@ for (let lauf = 1; lauf <= laeufe; lauf++) {
       antwort = { fertig: false, tests_gruen: false, geaendert: [], hinweis: 'Startcode' };
     } else {
       const cliArgs = ['-p', PROMPT, '--plugin-dir', pluginDir, '--agent', 'rollen:developer', '--permission-mode', 'dontAsk',
-        '--allowedTools', 'Read', 'Glob', 'Grep', 'Edit(./**)', 'Write(./**)', 'Bash(node --test *)'];
+        '--allowedTools', 'Read', 'Glob', 'Grep', 'Edit(./**)', 'Write(./**)', 'Bash(node --test *)', 'PowerShell(node --test *)'];
       if (modell) cliArgs.push('--model', modell);
       const r = spawnSync(claudeExe, cliArgs, { cwd: ordner, encoding: 'utf8', timeout: 900000, stdio: ['ignore', 'pipe', 'pipe'], env: kindUmgebung() });
       claudeStatus = r.status;
