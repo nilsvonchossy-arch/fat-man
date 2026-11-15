@@ -51,7 +51,23 @@ def main():
         try:
             ordner = os.path.join(steuer, 'verbrauch')
             os.makedirs(ordner, exist_ok=True)
-            schreibe_atomar(os.path.join(ordner, 'aktuell.json'), stand)
+            aktuell = os.path.join(ordner, 'aktuell.json')
+            # Mehrere Rollen schreiben dieselbe Datei; eine lange ruhende Rolle meldet alte, niedrigere Werte (A06-Befund).
+            # Darum: innerhalb desselben Fensters (gleiche resets_at) nie absenken; ein neueres Fenster ersetzt.
+            try:
+                with open(aktuell, encoding='utf-8') as f:
+                    alt_stand = json.load(f)
+            except Exception:
+                alt_stand = None
+            if alt_stand:
+                for wert, reset in (('fuenf_stunden_prozent', 'fuenf_stunden_reset'), ('woche_prozent', 'woche_reset')):
+                    a, n = alt_stand.get(wert), stand.get(wert)
+                    ar, nr = alt_stand.get(reset), stand.get(reset)
+                    if n is None or (nr is not None and ar is not None and nr < ar):
+                        stand[wert], stand[reset] = a, ar  # neuer Wert fehlt oder stammt aus einem aelteren Fenster
+                    elif a is not None and nr == ar and n < a:
+                        stand[wert] = a  # gleiches Fenster: nicht absenken
+            schreibe_atomar(aktuell, stand)
             merk = os.path.join(ordner, f'.letzt-{name}.json')
             kern = [stand['fuenf_stunden_prozent'], stand['woche_prozent'], stand['kontext_prozent']]
             alt = None

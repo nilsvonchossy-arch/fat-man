@@ -6,6 +6,9 @@
 .BEISPIEL
   C:\dev\agent-bibliothek\werkzeuge\team-start-wsl.cmd mein-projekt
   C:\dev\agent-bibliothek\werkzeuge\team-start-wsl.cmd mein-projekt -Worker 3 -Pruefer
+  C:\dev\agent-bibliothek\werkzeuge\team-start-wsl.cmd mein-projekt -Worker 2 -Pruefer -Tester -WorkerModell opus
+  (-WorkerModell setzt das Modell nur fuer die Worker per --model, sonst gilt das Modell der Rolle;
+   -Tester startet die Rolle tester in einem eigenen Worktree <projekt>-tester)
 
 .HINWEISE
   - Rechte: Standard "bypass" (keine Rueckfragen). Erlaubt, weil jede Rolle in der Sandbox laeuft (Entscheidung E1):
@@ -18,6 +21,8 @@ param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9][a-z0-9-]{1,40}$')][string]$Projekt,
   [ValidateRange(0, 8)][int]$Worker = 2,
   [switch]$Pruefer,
+  [switch]$Tester,
+  [ValidateSet('', 'opus', 'sonnet', 'haiku')][string]$WorkerModell = '',
   [ValidateSet('bypass', 'auto')][string]$Modus = 'bypass',
   [string]$Distro = 'Ubuntu',
   [switch]$NurAnzeigen
@@ -50,23 +55,29 @@ if ($version -eq 'dev') { $pluginDir = "$BibLinux/rollen" } else {
 }
 
 $script:knoten = 0
-function Rolle([string]$rolle, [string]$name, [string]$ordner, [string]$erlaubt, [string]$neuRepo = '') {
+function Rolle([string]$rolle, [string]$name, [string]$ordner, [string]$erlaubt, [string]$neuRepo = '', [string]$modell = '') {
   $script:knoten++
   $argv = @('wsl.exe', '-d', $Distro, '--', 'bash', '-l', "$BibLinux/werkzeuge/wsl/rolle-start.sh",
             $rolle, $name, $Modus, $Projekt, ('{0:D2}' -f $script:knoten), $ordner, $erlaubt, $pluginDir)
-  if ($neuRepo) { $argv += $neuRepo }
+  # Arg 9 = Repo fuer neuen Worktree (leer = keiner), Arg 10 = Modell (leer = Modell der Rolle); WezTerm uebergibt leere Strings
+  if ($neuRepo -or $modell) { $argv += $neuRepo }
+  if ($modell) { $argv += $modell }
   return [ordered]@{ name = $name; cwd = 'C:\'; args = $argv }
 }
 
 $fenster = @()
 $fenster += Rolle 'orchestrator' 'orchestrator' $Repo ''
 $fenster += Rolle 'taskmanager' 'taskmanager' $Steuer ''
-for ($i = 1; $i -le $Worker; $i++) { $fenster += Rolle 'developer' ("worker-{0}" -f $i) ("$heim/projekte/$Projekt-worker-$i") '' $Repo }
+for ($i = 1; $i -le $Worker; $i++) { $fenster += Rolle 'developer' ("worker-{0}" -f $i) ("$heim/projekte/$Projekt-worker-$i") '' $Repo $WorkerModell }
 if ($Pruefer) { $fenster += Rolle 'reviewer' 'pruefer' $Repo '' }
+if ($Tester) { $fenster += Rolle 'tester' 'tester' ("$heim/projekte/$Projekt-tester") '' $Repo }
 
-$workerDazu = [ordered]@{ cwd = 'C:\'; args = @('wsl.exe', '-d', $Distro, '--', 'bash', '-l', "$BibLinux/werkzeuge/wsl/rolle-start.sh",
-  'developer', 'worker-{n}', $Modus, $Projekt, '0{n}', "$heim/projekte/$Projekt-worker-{n}", '', $pluginDir, $Repo) }
-$team = [ordered]@{ titel = "Team $Projekt (ubuntu, rollen $version, $Modus)"; projekt = $Projekt; worker_anzahl = $Worker; fenster = $fenster; worker_dazu = $workerDazu }
+$dazuArgs = @('wsl.exe', '-d', $Distro, '--', 'bash', '-l', "$BibLinux/werkzeuge/wsl/rolle-start.sh",
+  'developer', 'worker-{n}', $Modus, $Projekt, '0{n}', "$heim/projekte/$Projekt-worker-{n}", '', $pluginDir, $Repo)
+if ($WorkerModell) { $dazuArgs += $WorkerModell }
+$workerDazu = [ordered]@{ cwd = 'C:\'; args = $dazuArgs }
+$titelModell = if ($WorkerModell) { ", worker $WorkerModell" } else { '' }
+$team = [ordered]@{ titel = "Team $Projekt (ubuntu, rollen $version, $Modus$titelModell)"; projekt = $Projekt; worker_anzahl = $Worker; fenster = $fenster; worker_dazu = $workerDazu }
 $teamDatei = Join-Path $env:TEMP ("agent-team-wsl-{0}.json" -f $Projekt)
 [IO.File]::WriteAllText($teamDatei, ($team | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
 $probe = Get-Content $teamDatei -Raw | ConvertFrom-Json

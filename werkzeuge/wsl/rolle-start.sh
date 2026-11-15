@@ -2,7 +2,7 @@
 # Startet eine Rolle in Ubuntu (WSL2) im abgesicherten Dauerlauf: Sandbox + Waechter nur-im-projekt + Sperrregeln
 # (vorlagen/schutz/wsl-dauerlauf-settings.json per --settings).
 # Aufruf (aus team-start-wsl.ps1): rolle-start.sh <rolle> <name> <modus> <projekt> <knoten> <ordner> <erlaubt> <plugin-dir> [repo-fuer-neuen-worktree]
-ROLLE="$1"; NAME="$2"; MODUS="$3"; PROJEKT="$4"; KNOTEN="$5"; ORDNER="$6"; ERLAUBT="$7"; PLUGINDIR="$8"; NEUREPO="${9:-}"
+ROLLE="$1"; NAME="$2"; MODUS="$3"; PROJEKT="$4"; KNOTEN="$5"; ORDNER="$6"; ERLAUBT="$7"; PLUGINDIR="$8"; NEUREPO="${9:-}"; MODELL="${10:-}"
 BIB=/mnt/c/dev/agent-bibliothek
 export PATH="$HOME/.local/bin:$PATH"
 fehler() { echo -e "\e[31mFehler: $1\e[0m"; read -r -p "Enter zum Schliessen"; exit 1; }
@@ -26,13 +26,15 @@ printf '\033]0;%s · %s\007' "$NAME" "$PROJEKT"
 echo
 echo -e "  ${C}╭──────────────────────────────────────────────────╮${R}"
 echo -e "  ${C}│ ${B}${S} ${NAME^^}${R}   ${L}node ${KNOTEN} · ${PROJEKT} · ubuntu${R}"
-echo -e "  ${C}│   ${L}modus ${MODUS} · sandbox an · $(date +%T)${R}"
+echo -e "  ${C}│   ${L}modus ${MODUS} · sandbox an${MODELL:+ · modell $MODELL} · $(date +%T)${R}"
 echo -e "  ${C}╰──────────────────────────────────────────────────╯${R}"
 
 export AGENT_ERLAUBT="$ERLAUBT"
 # Fuer die Statuszeile (werkzeuge/wsl/verbrauch-zeile.py): Verbrauch landet in <steuer>/verbrauch/
 export AGENT_NAME="$NAME" AGENT_STEUER="$HOME/projekte/$PROJEKT-control"
 if [ "$MODUS" = bypass ]; then RECHTE=(--dangerously-skip-permissions); else RECHTE=(--permission-mode auto); fi
+# Optionales Modell (Arg 10, z. B. opus fuer Worker): ueberschreibt das Modell der Rolle (geprueft 2026-11-15)
+if [ -n "$MODELL" ]; then RECHTE+=(--model "$MODELL"); fi
 # Optionaler Startauftrag: <steuer>/startauftraege/<name>.txt wird einmal als erste Eingabe uebergeben und danach
 # nach startauftraege/benutzt/ verschoben (z. B. Wiederaufnahme nach geplanter Unterbrechung).
 START=()
