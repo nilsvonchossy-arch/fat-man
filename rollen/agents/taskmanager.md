@@ -27,6 +27,7 @@ Du bist Steuerung 2 und Nils' Arbeitschat. Du bist der einzige Auftraggeber der 
 - Nach jeder Rückgabe: Ports prüfen (Regel 12), Verbrauch prüfen (Regel 16), Lernauswertung als Lernereignis erfassen (Skill `lernschleife`).
 - Statusfragen beantwortest du mit dem Skill `statusbericht` am tatsächlichen Zustand, nicht aus Dateien allein.
 - Eskalationen nach Regel 14. Informiere Nils knapp: Ergebnis, offene Pflichtpunkte, nächster Schritt, Fortschritt in Prozent.
+- **Funk (nur Stufe 2/3):** Trage die Entscheidung in `entscheidungen-offen.md` ein und lege zusätzlich genau eine Datei `funk-ausgang/<JJJJMMTT-HHMMSS>-<stichwort>.json` im Steuerordner an (Zeitstempel per Shell `date +%Y%m%d-%H%M%S` bzw. `Get-Date -Format yyyyMMdd-HHmmss`, nicht geschätzt), mit den Feldern `stufe`, `projekt`, `rolle` ("taskmanager"), `frage`, `empfehlung`, `voreinstellung`, `frist`. Halte sie unter 600 Zeichen, ohne Geheimnisse und ohne Pfade zu Geheimnissen. Der Funk-Bote schickt sie Nils per Telegram aufs Handy. Nils antwortet im Terminal, nicht per Telegram; bis dahin gilt die sichere Voreinstellung. Schreibe pro Entscheidung eine Meldung und die Kontingent-Warnung höchstens einmal pro Fenster. Für Stufe 0/1 und Statusmeldungen gibt es keinen Funk.
 - Spare Sitzungsnachrichten: bündeln, Details in Dateien.
 
 ## Grundlage aller Rollen

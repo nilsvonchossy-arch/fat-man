@@ -21,6 +21,29 @@ Freigabe: Nils im Chat (Bun 1.4.4, Telegram-Plugin, WSL2 mit Ubuntu).
 2. **Fehlversuchs-Sperre:** Nach einem fehlgeschlagenen Verbindungsversuch überspringt Claude Code den Server 15 Minuten lang, auch in neuen Sitzungen. Abhilfe: `/mcp` → plugin:telegram → Reconnect.
 3. Windows-Editor speichert erst mit Strg+S. Ein Sternchen im Titel bedeutet ungespeichert (erster Versuch leer).
 
+## Nachtrag 2026-11-15 02:35 – Funk ans Team angebunden: **PASS**
+Entwurf: Der Weg über eine Nachricht an die Sitzung „telegram“ wurde verworfen, aus drei Gründen:
+1. Ubuntu-Sitzungen sehen Windows-Sitzungen nicht, weil sie eine eigene Sitzungsliste haben.
+2. Die Rollen in der Sandbox dürfen weder den Bot-Token lesen noch api.telegram.org erreichen.
+3. Eine dauernd laufende Funk-Sitzung kostet Kontingent.
+
+Stattdessen gilt jetzt diese Lösung:
+- **Ausgangsfach:** Der Taskmanager legt bei Stufe 2/3 eine kleine JSON-Datei in `<steuerordner>/funk-ausgang/` ab (Rollentext in `quellen/rollen/taskmanager.md`, Abschnitt Funk). Die Felder sind stufe, projekt, rolle, frage, empfehlung, voreinstellung und frist.
+- **Funk-Bote** `werkzeuge/funk-bote.ps1` (Windows, versteckt, höchstens einmal per Mutex):
+  - Er schaut alle 10 s in `C:\dev\*-control\funk-ausgang` und in die Ubuntu-Steuerordner aus `%LOCALAPPDATA%\agent-funk\ordner.txt`.
+  - Er schickt jede Meldung über die Bot-API an die freigegebenen Konten (`access.json` allowFrom) und verschiebt sie nach `%LOCALAPPDATA%\agent-funk\gesendet\<projekt>\`.
+  - Eine Geheimnis-Sperre hält verdächtige Meldungen zurück, unlesbare Dateien werden gemeldet.
+  - Er beendet sich 30 Minuten nach dem letzten WezTerm-Fenster.
+  - Der Token bleibt auf der Windows-Seite und kommt in kein Log und in keine Ausgabe.
+- **Start:** `team-start.ps1` und `team-start-wsl.ps1` starten den Boten automatisch, wenn Telegram eingerichtet ist. Die Ubuntu-Variante trägt ihren Steuerordner selbst in die Ordnerliste ein.
+- **Antworten:** nur im Terminal (Funk ist ein Hinweis, keine Freigabe; passt zu Regel 11 und zu `agent-funk/CLAUDE.md`). Die Plugin-Sitzung „telegram“ bleibt optional für Gespräche vom Handy und stört nicht, weil Senden die Abfrage (getUpdates) nicht berührt.
+- Die Vorlage für den Steuerordner bekommt `.gitignore` mit `funk-ausgang/`.
+
+Proben:
+- **Trockenlauf** (`-Probelauf`, sendet nichts): Die Normalmeldung ist korrekt formatiert, die Meldung mit `api_key=…` wird zurückgehalten, und die halbe JSON wird als unlesbar gemeldet. Die Testdateien sind gelöscht.
+- **Echte Strecke:** Der Ubuntu-Taskmanager (bypass, Sandbox an, neu gestartet mit neuer Rolle) hat auf Anweisung eine Stufe-2-Probe abgelegt. Bote-Log `02:31:51 Gesendet: wsl-probe\20261115-000000-funk-probe.json`, und Telegram hat die Zustellung bestätigt (ok=true). Den Empfang auf dem Handy bestätigt Nils noch.
+- **Befund:** Der Taskmanager hat den Zeitstempel geschätzt (`000000`). Der Rollentext verlangt jetzt `date` bzw. `Get-Date`.
+
 ## Offen (A05)
-- Funk-Sitzung mit dem Team verbinden: Eskalationsstufe 2/3 vom Orchestrator oder Taskmanager per Nachricht an „telegram“, Antwort von Nils zurück.
-- Push-Probe Claude-App.
+- Nils bestätigt den Empfang der Funk-Probe auf dem Handy.
+- Push über die Claude-App: optional, weil Telegram Stufe 2/3 abdeckt (E3).

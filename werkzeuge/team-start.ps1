@@ -103,6 +103,11 @@ if ($env:CLAUDECODE -or $env:CLAUDE_CODE_CHILD_SESSION) {
     Select-Object -ExpandProperty Name | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null, "Process") }
 }
 
+# Funk-Bote: schickt Stufe-2/3-Meldungen aus funk-ausgang\ per Telegram (nur wenn Telegram eingerichtet; laeuft hoechstens einmal)
+if (Test-Path (Join-Path $HOME '.claude\channels\telegram\.env')) {
+  Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Bibliothek 'werkzeuge\funk-bote.ps1'))
+}
+
 if ($Terminal -eq 'wezterm') {
   $wez =Join-Path $env:LOCALAPPDATA 'Programs\WezTerm\wezterm-gui.exe'
   if (-not (Test-Path $wez)) { $wez = (Get-Command wezterm-gui -ErrorAction Stop).Source }

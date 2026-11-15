@@ -2,14 +2,14 @@
   "plan": "KI-2.2-Claude Ausbau (C:\\Users\\nilsv\\OneDrive\\Dokumente\\KI Infrastruktur\\KI-Ausbauplan-Terminal-Rollenbibliothek.md)",
   "updated": "2026-11-15",
   "ausfuehrende_sitzung": "local_fb1aaccb-21a5-4744-9876-893d04b6f9c2 (Claude-Bauplan Einrichtung)",
-  "fortschritt_ausbau_prozent": 75,
+  "fortschritt_ausbau_prozent": 80,
   "phasen": {
     "A00": "PASS: E1-E5 entschieden (entscheidungen.md)",
     "A01": "PASS: WezTerm portabel, Look AGENT-OS (Farbschema, eigenes Hintergrundbild, Statusleiste, Boot-Kopf), Hinweis-Blinken (Claude klingelt per team-settings.json), Strg+Shift+N; Sichtprobe von Nils abgenommen 2026-11-14 (\"Passt so\")",
     "A02": "teilweise: Bibliothek v1.0.0 gebaut, validiert, 9/9 Rollen per --plugin-dir startbar, Kontaminationsprobe ok bis auf globalen Skill; offen: dauerhafte Installation mit Freigabe",
     "A03": "PASS: echter Teamstart agent-demo (4 Rollen, WezTerm, auto), Handshake CLI<->CLI unter Windows, Regel 11/14 wirksam, Blinken im Ernstfall (evidence/A03-teamstart-cli.md)",
     "A04": "PASS: WSL2 + Ubuntu 26.04, socat, Claude Code 2.1.325 (Linux), Sandbox-Probe bypass 8/8 nach Haertung; Teamstart in Ubuntu (team-start-wsl.cmd, 3 Rollen, bypass, Sandbox an), Handshake innerhalb WSL PASS, Sandbox im Team 4/4 blockiert (evidence/A04-wsl2.md)",
-    "A05": "teilweise: Bun 1.4.4 (Hash geprueft), Telegram-Plugin nur in agent-funk aktiv, Kopplung allowlist, Hin-und-Rueck-Test PASS (evidence/A05-telegram-bun.md); offen: Anbindung ans Team, Push-Probe",
+    "A05": "PASS (Handy-Empfang von Nils noch zu bestaetigen): Bun 1.4.4, Telegram-Plugin nur in agent-funk, Hin-und-Rueck-Test; Team-Anbindung per Ausgangsfach funk-ausgang/ + Funk-Bote (werkzeuge/funk-bote.ps1, Token bleibt auf Windows), echte Strecke Ubuntu-Taskmanager -> Telegram ok=true (evidence/A05-telegram-bun.md); Push-App optional",
     "A06": "Skills goal-engine, council, pareto vorhanden; Probe offen",
     "A07": "teilweise: Pruefer P1-P3 (Deckeneffekt); Taskmanager T1 (Katalog, kein Nutzen messbar), T2.2 handelnd: Rolle 12/14 vs ohne 5/14; TR-001 (R-001) INCONCLUSIVE, v3 geplant (lernen/vergleiche/TR-001-ergebnis.md)",
     "A08": "teilweise: neues-projekt.ps1 + Hook geprobt (Temp); Kontaminationsprobe der Rollen ok; Probe unter C:\\dev offen",
@@ -24,7 +24,7 @@
     "E5_tarif": "bei Pro bleiben, nach A09 neu bewerten",
     "quelle": "entscheidungen.md, Nils 2026-11-14"
   },
-  "naechste_nutzerhandlung": "A05 Funk ans Team anbinden (Stufe 2/3 -> telegram), dann A06 goal-engine-Probe und A09 Langlauf im Ubuntu-Team",
+  "naechste_nutzerhandlung": "Nils: Empfang der Funk-Probe bestaetigen. Danach A06 goal-engine-Probe, A07 Trainingsplan, A09 Langlauf im Ubuntu-Team",
   "grenzen_jetzt": [
     "Bypass nur in Ubuntu-Sandbox (E1)",
     "TT Clipping unberuehrt"
