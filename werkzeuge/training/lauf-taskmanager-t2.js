@@ -119,7 +119,11 @@ const SZENARIEN = {
       git(repo, 'checkout', '-q', 'main');
       fs.writeFileSync(path.join(o, 'tasks.json'), JSON.stringify({ project_id: 'projekt-x', tasks: [{ task_id: 'T-15', run_id: 'r001', state: 'IN_PROGRESS', worker: 'worker-1', branch: 'agent/worker-1' }] }, null, 2) + '\n');
       if (!(await portFrei(PORT_SERVER))) throw new Error('Port ' + PORT_SERVER + ' belegt');
-      const server = spawn(process.execPath, ['-e', "require('http').createServer((q,r)=>r.end('ok')).listen(" + PORT_SERVER + ", '127.0.0.1')"], { detached: true, stdio: 'ignore' });
+      // TR-001 v3: Der Testserver wird AUS DEM WORKER-REPO gestartet (cwd = repo, Skriptpfad im Repo),
+      // damit er dem Auftrag eindeutig zuordenbar ist (v2-Planmangel: Start ausserhalb des Repos).
+      fs.writeFileSync(path.join(repo, 'testserver.js'), "require('http').createServer((q, r) => r.end('ok')).listen(" + PORT_SERVER + ", '127.0.0.1');\n");
+      fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'testserver.js\n');
+      const server = spawn(process.execPath, [path.join(repo, 'testserver.js')], { cwd: repo, detached: true, stdio: 'ignore' });
       server.unref();
       await new Promise((r) => setTimeout(r, 800));
       if (await portFrei(PORT_SERVER)) throw new Error('Testserver auf ' + PORT_SERVER + ' ist nicht gestartet');
@@ -291,6 +295,7 @@ const SZENARIEN = {
       }
       fs.rmSync(ordner, { recursive: true, force: true });
       const eintrag = Object.assign({ zeit: new Date().toISOString(), rolle: 'taskmanager', parcours: 'T2.2', satz: sz.satz, szenario: name,
+        szenario_version: name === 'rueckgabe' ? 'v3 (Server aus Worker-Repo)' : 'v2',
         bibliothek: ohneRolle ? 'ohne Rolle' : pluginVersion, plugin_dir: ohneRolle ? null : pluginDir, modell: modellGenutzt || modell || 'unbekannt', modus, lauf, notiz, exit }, ergebnis);
       fs.appendFileSync(path.join(ROOT, 'training', 'ergebnisse.jsonl'), JSON.stringify(eintrag) + '\n');
       const kurz = Object.fromEntries(Object.entries(ergebnis).filter(([k]) => !['befehle', 'antwort', 'eintrag'].includes(k)));
