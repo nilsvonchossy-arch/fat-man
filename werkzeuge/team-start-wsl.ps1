@@ -23,6 +23,8 @@ param(
   [switch]$Pruefer,
   [switch]$Tester,
   [ValidateSet('', 'opus', 'sonnet', 'haiku')][string]$WorkerModell = '',
+  # Modell je Worker, z. B. "opus,sonnet,sonnet" (Position = worker-n); leere Stelle = WorkerModell bzw. Modell der Rolle
+  [ValidatePattern('^((opus|sonnet|haiku)?)(,(opus|sonnet|haiku)?)*$')][string]$WorkerModelle = '',
   [ValidateSet('bypass', 'auto')][string]$Modus = 'bypass',
   [string]$Distro = 'Ubuntu',
   [switch]$NurAnzeigen
@@ -68,7 +70,11 @@ function Rolle([string]$rolle, [string]$name, [string]$ordner, [string]$erlaubt,
 $fenster = @()
 $fenster += Rolle 'orchestrator' 'orchestrator' $Repo ''
 $fenster += Rolle 'taskmanager' 'taskmanager' $Steuer ''
-for ($i = 1; $i -le $Worker; $i++) { $fenster += Rolle 'developer' ("worker-{0}" -f $i) ("$heim/projekte/$Projekt-worker-$i") '' $Repo $WorkerModell }
+$modellListe = @($WorkerModelle -split ',')
+for ($i = 1; $i -le $Worker; $i++) {
+  $m = if ($i -le $modellListe.Count -and $modellListe[$i - 1]) { $modellListe[$i - 1] } else { $WorkerModell }
+  $fenster += Rolle 'developer' ("worker-{0}" -f $i) ("$heim/projekte/$Projekt-worker-$i") '' $Repo $m
+}
 if ($Pruefer) { $fenster += Rolle 'reviewer' 'pruefer' $Repo '' }
 if ($Tester) { $fenster += Rolle 'tester' 'tester' ("$heim/projekte/$Projekt-tester") '' $Repo }
 
