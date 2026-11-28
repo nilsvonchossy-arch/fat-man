@@ -135,3 +135,18 @@ test('Schutz: Schreiben nur mit eigenem Kopf, fremder Host abgelehnt', async ({ 
   const fremd = await request.get('/api/lage', { headers: { Host: 'boese.example:4749' } });
   expect(fremd.status()).toBe(403);
 });
+
+test('Kurzlage für den Tray-Starter: lesbar ohne Herkunft, fremde Herkunft und fremder Host abgelehnt', async ({ request }) => {
+  const r = await request.get('/api/kurz');
+  expect(r.status()).toBe(200);
+  const k = await r.json();
+  expect(k).toMatchObject({ farbe: 'gelb', titel: 'Eine Sitzung wartet auf dich.', wartet: ['fm-probe'], steht: [] });
+  expect(k.sitzungen).toEqual([{ projekt: 'csv-tool', zustand: 'laeuft' }, { projekt: 'fm-probe', zustand: 'wartet' }]);
+  expect(Object.keys(k).sort()).toEqual(['farbe', 'sitzungen', 'steht', 'text', 'titel', 'wartet', 'zeit']);
+  const herkunft = await request.get('/api/kurz', { headers: { Origin: 'https://claude.ai' } });
+  expect(herkunft.status()).toBe(403);
+  const host = await request.get('/api/kurz', { headers: { Host: 'boese.example:4749' } });
+  expect(host.status()).toBe(403);
+  const schreiben = await request.post('/api/kurz', { headers: { 'X-Fat-Man': '1' }, data: {} });
+  expect(schreiben.status()).toBe(404);
+});

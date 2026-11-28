@@ -1,5 +1,5 @@
 // Reine Logik ohne Ein-/Ausgabe: von Server und Oberfläche genutzt, mit Vitest geprüft.
-import type { Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, Vorlage, Zuordnung } from './typen.ts';
+import type { Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, SitzungsZustand, Vorlage, Zuordnung } from './typen.ts';
 
 export const ROLLEN_REIHENFOLGE: RollenArt[] = ['orchestrator', 'taskmanager', 'worker', 'pruefer', 'tester'];
 export const MAX_WORKER = 4;
@@ -163,6 +163,27 @@ export function ampel(lage: Pick<Lage, 'sitzungen' | 'herdr'>): AmpelBild {
   const aktiv = laufen.some((x) => x.team.some((m) => m.zustand === 'arbeitet'));
   if (!aktiv) return { farbe: 'gruen', titel: laufen.length === 1 ? 'Dein Team ist bereit.' : 'Deine Teams sind bereit.', text: `Alle Rollen warten auf den nächsten Auftrag. Laufend: ${liste(laufen)}.` };
   return { farbe: 'gruen', titel: laufen.length === 1 ? 'Dein Team arbeitet.' : `${laufen.length} Teams arbeiten.`, text: `Nichts wartet auf dich. Laufend: ${liste(laufen)}.` };
+}
+
+/** Kurzlage für den Tray-Starter (AP9, F8): nur Ampel und Projektnamen. Keine Rollen, Modelle, Konten oder Fragetexte. */
+export interface KurzLage {
+  zeit: string;
+  farbe: AmpelBild['farbe'];
+  titel: string;
+  text: string;
+  wartet: string[];
+  steht: string[];
+  sitzungen: { projekt: string; zustand: SitzungsZustand }[];
+}
+
+export function kurzLage(lage: Pick<Lage, 'zeit' | 'sitzungen' | 'herdr'>): KurzLage {
+  const a = ampel(lage);
+  const mit = (z: SitzungsZustand) => lage.sitzungen.filter((s) => s.zustand === z).map((s) => s.projekt);
+  return {
+    zeit: lage.zeit, farbe: a.farbe, titel: a.titel, text: a.text,
+    wartet: mit('wartet'), steht: mit('steht'),
+    sitzungen: lage.sitzungen.map((s) => ({ projekt: s.projekt, zustand: s.zustand })),
+  };
 }
 
 /** Claude Konto 1 gehört bis einschließlich 23.11.2026 Little Boy/JUB (B.9). */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ampel, instanzen, konto1Gesperrt, planZuArgs, pruefHinweis, pruefePlan, schaetzung, verbrauchProStunde, verbrauchUnbekannt, VORLAGEN, vorschlagZuordnung } from '../../shared/logik.ts';
+import { ampel, instanzen, kurzLage, konto1Gesperrt, planZuArgs, pruefHinweis, pruefePlan, schaetzung, verbrauchProStunde, verbrauchUnbekannt, VORLAGEN, vorschlagZuordnung } from '../../shared/logik.ts';
 import type { Konto, Plan, Sitzung } from '../../shared/typen.ts';
 import { demoKonten } from '../../server/demo.ts';
 import { abgelaufenEntfernen, agyAngemeldet, agyModelleAus, geminiAngemeldet, geminiModelleAus, wasPassiert, zustandAus } from '../../server/quellen.ts';
@@ -106,6 +106,34 @@ describe('Ampel', () => {
   });
   it('leer ohne Sitzungen', () => {
     expect(ampel({ herdr: false, sitzungen: [] }).farbe).toBe('leer');
+  });
+});
+
+describe('Kurzlage für den Tray-Starter (AP9)', () => {
+  const zeit = '2026-11-28T18:00:00.000Z';
+  it('übernimmt die Ampel unverändert', () => {
+    const l = { zeit, herdr: true, sitzungen: [sitzung('csv-tool', 'laeuft'), sitzung('fm-probe', 'wartet')] };
+    const k = kurzLage(l);
+    const a = ampel(l);
+    expect(k).toMatchObject({ zeit, farbe: a.farbe, titel: a.titel, text: a.text });
+    expect(k.farbe).toBe('gelb');
+  });
+  it('listet wartende und stehende Projekte getrennt', () => {
+    const k = kurzLage({ zeit, herdr: true, sitzungen: [sitzung('a', 'wartet'), sitzung('b', 'steht'), sitzung('c', 'laeuft'), sitzung('d', 'wartet')] });
+    expect(k.farbe).toBe('rot');
+    expect(k.wartet).toEqual(['a', 'd']);
+    expect(k.steht).toEqual(['b']);
+    expect(k.sitzungen).toEqual([{ projekt: 'a', zustand: 'wartet' }, { projekt: 'b', zustand: 'steht' }, { projekt: 'c', zustand: 'laeuft' }, { projekt: 'd', zustand: 'wartet' }]);
+  });
+  it('gibt keine Rollen, Modelle, Konten oder Klartexte der Rollen weiter', () => {
+    const geheim = { ...sitzung('a', 'laeuft'), team: [{ name: 'worker-1', rolle: 'worker' as const, konto: 'codex' as const, modell: 'gpt-6.2-sol', zustand: 'arbeitet' as const, was: 'schreibt an geheim.txt' }] };
+    const text = JSON.stringify(kurzLage({ zeit, herdr: true, sitzungen: [geheim] }));
+    for (const wort of ['worker-1', 'codex', 'gpt-6.2-sol', 'geheim.txt', 'team']) expect(text).not.toContain(wort);
+  });
+  it('leer ohne Team, Titel passt in den Tray-Tooltip', () => {
+    const k = kurzLage({ zeit, herdr: false, sitzungen: [] });
+    expect(k).toMatchObject({ farbe: 'leer', wartet: [], steht: [], sitzungen: [] });
+    expect(k.titel.length).toBeLessThanOrEqual(100);
   });
 });
 

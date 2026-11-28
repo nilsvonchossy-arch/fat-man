@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { kurzLage } from '../shared/logik.ts';
 import type { Plan, Vorlage } from '../shared/typen.ts';
 import { DEMO_PROJEKTE, demoKonten, demoLage } from './demo.ts';
 import { konten, lage, projekte, umgebung } from './quellen.ts';
@@ -55,6 +56,8 @@ const holeKonten = () => (DEMO ? Promise.resolve(demoKonten()) : konten(u));
 
 async function api(req: http.IncomingMessage, res: http.ServerResponse, pfad: string) {
   if (req.method === 'GET' && pfad === '/api/lage') return json(res, 200, await holeLage());
+  // Tray-Starter (AP9): nur lesen, gleiche Schutzregeln wie alle Routen (eigener Host, keine fremde Herkunft).
+  if (req.method === 'GET' && pfad === '/api/kurz') return json(res, 200, kurzLage(await holeLage()));
   if (req.method === 'GET' && pfad === '/api/projekte') {
     const l = await holeLage();
     return json(res, 200, DEMO ? DEMO_PROJEKTE : projekte(u, l.sitzungen.map((s) => s.projekt)));

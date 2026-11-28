@@ -163,7 +163,9 @@ Selbstbeschränkung (im Code, mit Test und Prüfung durch den Reviewer):
 
 Aufwand geschätzt: T0 1 h · T1 1 h · T2 1–2 h · T3 3–4 h · T4 1 h.
 
-**Stand 2026-11-28:** T0 **PASS** (`evidence/FM-02-tray-probe.md`): Tray, Hinweis, `curl.exe`, `wsl.exe`, Alt+Shift+F gehen; `fetch` auf `127.0.0.1` ist aus der App blockiert → Variante B entfällt, der Leitstand bleibt unverändert. Nächster Schritt T1.
+**Stand 2026-11-28:** T0 **PASS** (`evidence/FM-02-tray-probe.md`): Tray, Hinweis, `curl.exe`, `wsl.exe`, Alt+Shift+F gehen; `fetch` auf `127.0.0.1` ist aus der App blockiert → Variante B entfällt, der Leitstand bleibt unverändert.
+
+**Stand 2026-11-28:** T1 **PASS**: `GET /api/kurz` aus `kurzLage()` (`shared/logik.ts`, nutzt `ampel()`), liefert nur Ampel, Projektnamen und Zustände. Tests: 32 Unit (4 neu), 10 Browser (1 neu: lesbar ohne Herkunft; Herkunft `https://claude.ai`, fremder Host und POST abgelehnt). Nächster Schritt T2 (Entwurf).
 
 ### 7.6 Risiken
 | Risiko | Folge | Gegenmaßnahme |
