@@ -1,5 +1,6 @@
 // Beispieldaten (FM_DEMO=1) für Tests, Bildschirmfotos und Vorführung ohne laufende Teams. Synthetisch.
-import type { Konto, Lage, Projekt } from '../shared/typen.ts';
+import { brettAus, ereignisAus } from '../shared/logik.ts';
+import type { Brett, Ereignis, Konto, KontoVerlauf, Lage, Projekt, Rueckgabe, VerlaufPunkt } from '../shared/typen.ts';
 
 const CLAUDE = [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }];
 const CODEX = [{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol' }, { id: 'gpt-6.2-astra', name: 'GPT-6.2-Astra' }, { id: 'gpt-6-luna', name: 'GPT-6-Luna' }];
@@ -38,6 +39,93 @@ export function demoLage(): Lage {
     fragen: [{ id: 'fm-probe:pruefer', projekt: 'fm-probe', von: 'pruefer', text: 'Prüfer zeigt eine Frage oder Freigabe und wartet. Antworten im Leitstand folgen mit Etappe U3; bis dahin im Terminal antworten.' }],
     konten: demoKonten(),
   };
+}
+
+/* ---------- Ausbau AP10: Beispieldaten für Brett, Rückgaben, Verlauf, Protokoll, Pause (synthetisch) ---------- */
+
+const demoPause = new Set<string>();
+export function demoPauseSetzen(projekt: string, an: boolean): { ok: boolean; fehler?: string } {
+  if (!['csv-tool', 'fm-probe'].includes(projekt)) return { ok: false, fehler: 'Für dieses Projekt läuft kein Team mit Brücke.' };
+  if (an) demoPause.add(projekt); else demoPause.delete(projekt);
+  return { ok: true };
+}
+/** Lagebild mit Pausen und offener Entscheidung (Vorführmodus). */
+export function demoLageVoll(): Lage {
+  const l = demoLage();
+  for (const s of l.sitzungen) {
+    s.pausiert = demoPause.has(s.projekt);
+    if (s.pausiert && s.zustand === 'laeuft') s.zustand = 'pausiert';
+  }
+  l.fragen.push({ id: 'fm-probe:entscheidungen', projekt: 'fm-probe', von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.',
+    entscheidungen: 'E-003 Paket „vitest“ für die Tests installieren?\nOptionen: ja oder nein (dann node:test)\nEmpfehlung: ja, Tests laufen schneller und lesbarer.\nFrist: heute 20:00\nVoreinstellung ohne Antwort: node:test' });
+  return l;
+}
+
+type T = { task_id: string; titel: string; status: string; an?: string; commit?: string };
+const BRETT: Record<string, T[]> = {
+  'csv-tool': [
+    { task_id: 'T-001', titel: 'CSV einlesen mit Kopfzeile', status: 'abgenommen', an: 'worker-1', commit: '3f9c2a1b7d40' },
+    { task_id: 'T-002', titel: 'Trennzeichen automatisch erkennen', status: 'abgenommen', an: 'worker-2', commit: 'a17e09c4d2f1' },
+    { task_id: 'T-003', titel: 'Fehlerhafte Zeilen melden statt abbrechen', status: 'abgenommen', an: 'worker-1', commit: '0c4be8812f3a' },
+    { task_id: 'T-004', titel: 'Ausgabe als JSON', status: 'integriert', an: 'worker-2', commit: '9be5d0e6a7c2' },
+    { task_id: 'T-005', titel: 'Kodierung UTF-8 und Latin-1 erkennen', status: 'in prüfung', an: 'pruefer', commit: '51d2c6fa0b98' },
+    { task_id: 'T-006', titel: 'Tests für die Erkennung des Trennzeichens', status: 'in arbeit', an: 'worker-1' },
+    { task_id: 'T-007', titel: 'Kommandozeile: --ausgabe und --trenner', status: 'vergeben', an: 'worker-2' },
+    { task_id: 'T-008', titel: 'Export als Excel-Datei', status: 'offen' },
+    { task_id: 'E-3', titel: 'Excel-Export planen (Bibliothek wählen)', status: 'wartet auf Nils (Stufe 2)', an: 'orchestrator' },
+  ],
+  'fm-probe': [
+    { task_id: 'T1', titel: 'Funktion summe mit Tests', status: 'in arbeit', an: 'worker-1' },
+    { task_id: 'T2', titel: 'Prüfung der Lieferung', status: 'offen', an: 'pruefer' },
+    { task_id: 'T0', titel: 'Projekt anlegen und Handshake', status: 'fertig', an: 'taskmanager', commit: 'e1f20c9a33b5' },
+  ],
+};
+export function demoBrett(projekt: string): Brett | null {
+  if (!BRETT[projekt]) return null;
+  const rueck = new Set(projekt === 'csv-tool' ? ['T-001', 'T-002', 'T-003', 'T-004', 'T-005'] : ['T0']);
+  return { projekt, stand: new Date(Date.now() - 4 * 60000).toISOString(), auftraege: brettAus({ tasks: BRETT[projekt] }, rueck) };
+}
+export function demoRueckgabe(projekt: string, id: string): Rueckgabe | null {
+  const a = demoBrett(projekt)?.auftraege.find((x) => x.id === id && x.rueckgabe);
+  if (!a) return null;
+  return { projekt, id, gekuerzt: false, stand: new Date(Date.now() - 30 * 60000).toISOString(), text:
+    `# Rückgabe ${id}: ${a.titel}\n\nStatus: geliefert\nCommit: ${a.commit ?? '–'}\n\n## Was ist erledigt\n- Funktion umgesetzt und dokumentiert\n- 6 neue Tests, alle grün (npm test)\n\n## Nachweise\n- npm test: 24 bestanden, 0 fehlgeschlagen\n- Typprüfung ohne Fehler\n\n## Offen\n- nichts\n` };
+}
+/** Verlauf: 5-h-Fenster steigt seit 3 h gleichmäßig, Woche langsam. Codex ohne Fenster-Reset. */
+export function demoVerlauf(tage: number): KontoVerlauf[] {
+  const jetzt = Math.round(Date.now() / 1000);
+  const punkte = (start: number, proH: number, woche0: number, wocheProH: number, schritteMin: number) => {
+    const out: VerlaufPunkt[] = [];
+    const span = Math.min(tage * 24, 30) * 3600;
+    for (let t = jetzt - span; t <= jetzt; t += schritteMin * 60) {
+      const h = (t - (jetzt - 3 * 3600)) / 3600;
+      out.push({ t, fuenf: h < 0 ? null : Math.round(Math.min(100, start + proH * h) * 10) / 10, woche: Math.round(Math.min(100, woche0 + wocheProH * ((t - (jetzt - span)) / 3600)) * 10) / 10 });
+    }
+    return out;
+  };
+  const k = demoKonten();
+  return [
+    { konto: 'konto2', name: 'Claude Konto 2', punkte: punkte(4, 10, 52, 0.3, 10), fuenfReset: k[0].fuenfReset, wocheReset: jetzt + 3 * 86400 },
+    { konto: 'codex', name: 'Codex', punkte: punkte(2, 3.3, 22, 0.2, 20), fuenfReset: null, wocheReset: null },
+  ];
+}
+export function demoProtokoll(projekt: string | null): Ereignis[] {
+  const jetzt = Date.now();
+  const z = (min: number) => new Date(jetzt - min * 60000).toISOString();
+  const roh: [string, Record<string, unknown>][] = [
+    ['csv-tool', { zeit: z(2), art: 'zustand', name: 'worker-1', status: 'working', vorher: 'idle' }],
+    ['csv-tool', { zeit: z(3), art: 'anfrage_angenommen', an: 'worker-1', task_id: 'T-006' }],
+    ['fm-probe', { zeit: z(6), art: 'zustand', name: 'pruefer', status: 'blocked', vorher: 'working' }],
+    ['csv-tool', { zeit: z(9), art: 'commit', name: 'worker-2', commit: '51d2c6fa0b98' }],
+    ['csv-tool', { zeit: z(11), art: 'rueckgabe', name: 'worker-2', task_id: 'T-005' }],
+    ['csv-tool', { zeit: z(11), art: 'auftrag_fertig', an: 'worker-2', task_id: 'T-005', status: 'idle', rueckgabe: true }],
+    ['fm-probe', { zeit: z(18), art: 'anfrage_angenommen', an: 'worker-1', task_id: 'T1' }],
+    ['csv-tool', { zeit: z(41), art: 'commit_fehler', name: 'worker-1', grund: 'nichts zu committen' }],
+    ['csv-tool', { zeit: z(55), art: 'auftrag_fertig', an: 'worker-1', task_id: 'T-004', status: 'idle', rueckgabe: true }],
+    ['csv-tool', { zeit: z(70), art: 'anfrage_abgelehnt', grund: "unbekanntes Ziel 'worker-3' (Team: orchestrator, taskmanager, worker-1, worker-2, pruefer, tester)" }],
+    ['csv-tool', { zeit: z(101), art: 'name_gesetzt', name: 'taskmanager', pane: 'w1:p1' }],
+  ];
+  return roh.filter(([p]) => !projekt || p === projekt).map(([p, e]) => ereignisAus(p, e)).filter((e): e is Ereignis => !!e);
 }
 
 export const DEMO_PROJEKTE: Projekt[] = [

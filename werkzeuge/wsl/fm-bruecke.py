@@ -157,7 +157,7 @@ class Bruecke:
         except Exception as e:
             print("herdr nicht erreichbar:", e, flush=True)
             return
-        status = {"zeit": jetzt(), "projekt": self.team.get("projekt"), "mitglieder": {}}
+        status = {"zeit": jetzt(), "projekt": self.team.get("projekt"), "pausiert": self.pausiert(), "mitglieder": {}}
         for name, m in self.mitglieder.items():
             a = agenten.get(m.get("pane_id"))
             st = (a or {}).get("agent_status", "kein-agent")
@@ -186,9 +186,18 @@ class Bruecke:
             }
         schreibe_json(os.path.join(self.b, "status.json"), status)
 
+    # ---------- 0. Pause (Leitstand, nur Nils) ----------
+    def pausiert(self):
+        """Pause von Nils über den Leitstand: <steuer>/bruecke/pause.json mit {"pausiert": true}.
+        Während der Pause nimmt die Brücke keine neuen Aufträge an und stellt nichts Neues zu;
+        laufende Aufträge laufen zu Ende (B.9 Pause)."""
+        p = lies_json(os.path.join(self.b, "pause.json"))
+        return bool(isinstance(p, dict) and p.get("pausiert") is True)
+
     # ---------- 1. Aufträge ----------
     def neue_anfragen(self):
         ordner = os.path.join(self.b, "anfragen")
+        pause = self.pausiert()
         for datei in sorted(os.listdir(ordner)):
             if not datei.endswith(".json"):
                 continue
@@ -198,12 +207,17 @@ class Bruecke:
             aid = datei[:-5]
             a = lies_json(pfad)
             grund = self.pruefe_anfrage(aid, a)
+            status = "abgelehnt"
+            if not grund and pause:
+                status = "pausiert"
+                grund = ("Sitzung ist pausiert (Nils, Leitstand): keine neuen Aufträge bis zum Fortsetzen. "
+                         "Laufende Arbeit läuft weiter. Später erneut senden.")
             if grund:
                 shutil.move(pfad, os.path.join(self.b, "abgelehnt", datei))
                 schreibe_json(os.path.join(self.b, "antworten", f"{aid}.json"),
-                              {"id": aid, "ok": False, "status": "abgelehnt", "grund": grund, "zeit": jetzt()})
-                self.ereignis("anfrage_abgelehnt", id=aid, grund=grund)
-                self.meldungen.append(f"Anfrage {aid} abgelehnt: {grund}")
+                              {"id": aid, "ok": False, "status": status, "grund": grund, "zeit": jetzt()})
+                self.ereignis("anfrage_pausiert" if status == "pausiert" else "anfrage_abgelehnt", id=aid, grund=grund)
+                self.meldungen.append(f"Anfrage {aid} {status}: {grund}")
                 continue
             a["id"] = aid
             shutil.move(pfad, os.path.join(self.b, "in-arbeit", datei))
@@ -231,7 +245,9 @@ class Bruecke:
         return None
 
     def zustellen_schleife(self):
-        """Startet je Ziel höchstens einen Auftrag (eigener Faden je Auftrag)."""
+        """Startet je Ziel höchstens einen Auftrag (eigener Faden je Auftrag). In der Pause startet nichts Neues."""
+        if self.pausiert():
+            return
         with self.sperre:
             for ziel, schlange in self.schlangen.items():
                 if schlange and ziel not in self.aktiv:

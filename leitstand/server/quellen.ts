@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { geschuetzt, konto1Gesperrt } from '../shared/logik.ts';
-import type { Frage, Konto, KontoId, Lage, Mitglied, Projekt, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
+import { brettAus, ereignisAus, geschuetzt, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
+import type { Brett, Ereignis, Frage, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
 import { schnappschuss } from './herdr.ts';
 
 const run = promisify(execFile);
@@ -79,13 +79,16 @@ export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzunge
       const z = zustandAus(st?.status || agentVon.get(mm.pane_id)?.agent_status || 'kein-agent');
       const auftrag = st?.aktiver_auftrag || null;
       mitglieder.push({ name, rolle: ROLLE_AUS[mm.rolle] || 'worker', konto: (mm.konto as KontoId) || 'konto1', modell: mm.modell, zustand: z, was: wasPassiert(z, auftrag, auftrag ? titel.get(auftrag) : undefined) });
-      if (z === 'fragt') fragen.push({ id: `${projekt}:${name}`, projekt, von: name, text: `${name === 'pruefer' ? 'Prüfer' : name} zeigt eine Frage oder Freigabe und wartet. Antworten im Leitstand folgen mit Etappe U3; bis dahin im Terminal antworten.` });
+      if (z === 'fragt') fragen.push({ id: `${projekt}:${name}`, projekt, von: name, text: `${name === 'pruefer' ? 'Prüfer' : name} zeigt eine Frage oder Freigabe und wartet. Antworte im Terminal der Rolle (herdr, Sitzung „fatman“).` });
     }
-    // „pausiert“ kommt mit Etappe U5 (Pause/Stopp über die Brücke)
+    const offen = entscheidungenOffen(steuer);
+    if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
+    const pausiert = pauseAktiv(steuer);
     let zustand: Sitzung['zustand'] = 'laeuft';
     if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
     else if (mitglieder.some((x) => x.zustand === 'fragt')) zustand = 'wartet';
-    out.push({ projekt, seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder });
+    else if (pausiert) zustand = 'pausiert';
+    out.push({ projekt, pausiert, seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder });
   }
   return { herdr: snap.erreichbar, sitzungen: out, fragen };
 }
@@ -251,6 +254,118 @@ export async function konten(u: Umgebung): Promise<Konto[]> {
   return (await kontenErkennen(u)).map((k) => ({
     ...k, fuenfStunden: v[k.id]?.fuenf ?? null, woche: v[k.id]?.woche ?? null, fuenfReset: v[k.id]?.reset ?? null, geschaetzt: false,
   }));
+}
+
+/* ======================= Ausbau AP10: Brett, Rückgaben, Verlauf, Protokoll, Pause ======================= */
+
+const PROJEKT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** Steuerordner eines Projekts, nur für gültige, ungeschützte, vorhandene Projekte (R-013). */
+export function steuerVon(u: Umgebung, projekt: unknown): string | null {
+  if (typeof projekt !== 'string' || !PROJEKT_NAME.test(projekt) || geschuetzt(projekt)) return null;
+  const s = path.join(u.projekte, `${projekt}-control`);
+  try { return fs.statSync(s).isDirectory() ? s : null; } catch { return null; }
+}
+
+/** Liest höchstens die letzten `max` Bytes einer Datei (Protokolle wachsen). */
+function ende(pfad: string, max: number): string {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(pfad, 'r');
+    const groesse = fs.fstatSync(fd).size;
+    const n = Math.min(groesse, max);
+    const puffer = Buffer.alloc(n);
+    fs.readSync(fd, puffer, 0, n, groesse - n);
+    const text = puffer.toString('utf8');
+    return n < groesse ? text.slice(text.indexOf('\n') + 1) : text; // angeschnittene erste Zeile verwerfen
+  } catch { return ''; } finally { if (fd != null) fs.closeSync(fd); }
+}
+function jsonZeilen(text: string): unknown[] {
+  const out: unknown[] = [];
+  for (const z of text.split('\n')) { if (!z.trim()) continue; try { out.push(JSON.parse(z)); } catch { /* kaputte Zeile überspringen */ } }
+  return out;
+}
+const isoMtime = (p: string) => { try { return fs.statSync(p).mtime.toISOString(); } catch { return null; } };
+
+export function brett(u: Umgebung, projekt: string): Brett | null {
+  const s = steuerVon(u, projekt);
+  if (!s) return null;
+  let dateien: string[] = [];
+  try { dateien = fs.readdirSync(path.join(s, 'rueckgaben')).filter((d) => d.endsWith('.md')).map((d) => d.slice(0, -3)); } catch { /* noch keine */ }
+  const reg = liesJson<unknown>(path.join(s, 'tasks.json'));
+  return { projekt, stand: isoMtime(path.join(s, 'tasks.json')), auftraege: brettAus(reg, new Set(dateien)) };
+}
+
+export function rueckgabe(u: Umgebung, projekt: string, id: string): Rueckgabe | null {
+  const s = steuerVon(u, projekt);
+  if (!s || !TASK_ID.test(id)) return null;
+  const p = path.join(s, 'rueckgaben', `${id}.md`);
+  try {
+    const roh = fs.readFileSync(p);
+    const MAX = 100_000;
+    return { projekt, id, text: roh.subarray(0, MAX).toString('utf8'), gekuerzt: roh.length > MAX, stand: isoMtime(p) };
+  } catch { return null; }
+}
+
+const KONTO_NAME: Record<KontoId, string> = { konto2: 'Claude Konto 2', konto1: 'Claude Konto 1', codex: 'Codex', agy: 'Gemini (Antigravity)', gemini: 'Gemini CLI' };
+
+/** Verbrauchsverlauf je Konto über alle Steuerordner (log.jsonl), ab `tage` Tagen zurück. */
+export function verlauf(u: Umgebung, tage: number): KontoVerlauf[] {
+  const ab = Math.round(Date.now() / 1000) - tage * 86400;
+  let ordner: string[] = [];
+  try { ordner = fs.readdirSync(u.projekte).filter((n) => n.endsWith('-control') && !geschuetzt(n.slice(0, -8))); } catch { return []; }
+  const stand = verbrauch(u);
+  const out: KontoVerlauf[] = [];
+  for (const k of KONTEN_IDS) {
+    const zeilen: unknown[] = [];
+    for (const o of ordner) zeilen.push(...jsonZeilen(ende(path.join(u.projekte, o, 'verbrauch', k, 'log.jsonl'), 1_000_000)));
+    const punkte = verlaufAus(zeilen, ab);
+    if (!punkte.length && !stand[k]) continue;
+    out.push({ konto: k, name: KONTO_NAME[k], punkte: punkte.slice(-2000), fuenfReset: stand[k]?.reset ?? null, wocheReset: stand[k]?.wocheReset ?? null });
+  }
+  return out;
+}
+
+/** Brücken-Ereignisse in Klartext, neueste zuerst. Ohne Projekt: alle ungeschützten Projekte. */
+export function protokoll(u: Umgebung, projekt: string | null, grenze = 300): Ereignis[] | null {
+  let namen: string[];
+  if (projekt) { if (!steuerVon(u, projekt)) return null; namen = [projekt]; }
+  else { try { namen = fs.readdirSync(u.projekte).filter((n) => n.endsWith('-control')).map((n) => n.slice(0, -8)).filter((n) => steuerVon(u, n)); } catch { namen = []; } }
+  const out: Ereignis[] = [];
+  for (const n of namen) {
+    for (const z of jsonZeilen(ende(path.join(u.projekte, `${n}-control`, 'bruecke', 'ereignisse.jsonl'), 512_000))) {
+      const e = ereignisAus(n, z);
+      if (e) out.push(e);
+    }
+  }
+  return out.sort((a, b) => b.t - a.t).slice(0, grenze);
+}
+
+/** Offene Entscheidungen (entscheidungen-offen.md, schreibt nur der Taskmanager) als Klartext, ohne Kopf; „(keine)“ = nichts. */
+export function entscheidungenOffen(steuer: string): string | null {
+  let text = '';
+  try { text = fs.readFileSync(path.join(steuer, 'entscheidungen-offen.md'), 'utf8').slice(0, 20_000); } catch { return null; }
+  const rumpf = text.split('\n').filter((z) => !/^#\s/.test(z) && !/^Nur Stufe 2 und 3/.test(z)).join('\n').trim();
+  return !rumpf || /^\(keine\)$/i.test(rumpf) ? null : rumpf.slice(0, 2000);
+}
+
+/** Pause von Nils (bruecke/pause.json). Nur ein echtes true zählt, wie in der Brücke. */
+export function pauseAktiv(steuer: string): boolean {
+  return liesJson<{ pausiert?: unknown }>(path.join(steuer, 'bruecke', 'pause.json'))?.pausiert === true;
+}
+
+/** Pause setzen oder aufheben. Nur für laufende Fat-Man-Teams (bruecke/team.json); Ereignis ins Protokoll der Brücke. */
+export function pauseSetzen(u: Umgebung, projekt: string, an: boolean): { ok: boolean; fehler?: string } {
+  const s = steuerVon(u, projekt);
+  if (!s) return { ok: false, fehler: 'Projekt nicht gefunden.' };
+  const b = path.join(s, 'bruecke');
+  if (!fs.existsSync(path.join(b, 'team.json'))) return { ok: false, fehler: 'Für dieses Projekt läuft kein Team mit Brücke.' };
+  const zeit = new Date().toISOString();
+  const tmp = path.join(b, `.pause-${process.pid}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify({ pausiert: an, seit: zeit, von: 'Nils (Leitstand)' }, null, 1));
+  fs.renameSync(tmp, path.join(b, 'pause.json'));
+  fs.appendFileSync(path.join(b, 'ereignisse.jsonl'), `${JSON.stringify({ zeit, art: an ? 'pause_gesetzt' : 'pause_aufgehoben', von: 'Nils (Leitstand)' })}\n`);
+  return { ok: true };
 }
 
 export async function lage(u: Umgebung): Promise<Lage> {

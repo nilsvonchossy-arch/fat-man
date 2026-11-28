@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ampel, dauerSeit } from '../../shared/logik.ts';
 import type { Konto, Lage, Sitzung } from '../../shared/typen.ts';
 import { Begriff, Icon, Kontingentring, Magnet } from './bausteine.tsx';
+import { sende } from './daten.ts';
 import { anzeigeName, modellName, rollenLabel } from './texte.ts';
 
 type Filter = 'alle' | 'laeuft' | 'wartet' | 'pausiert';
@@ -9,22 +10,48 @@ const FILTER: [Filter, string][] = [['alle', 'Alle'], ['laeuft', 'Laufend'], ['w
 
 function Zustand({ s }: { s: Sitzung }) {
   if (s.zustand === 'wartet') return <span className="state wait"><span className="dot wait" />wartet auf dich</span>;
-  if (s.zustand === 'pausiert') return <span className="state idle"><span className="dot idle" />pausiert</span>;
+  if (s.zustand === 'pausiert') return <span className="state idle"><Icon n="pause" />pausiert</span>;
   if (s.zustand === 'steht') return <span className="state stop"><span className="dot aus" />steht</span>;
   return <span className="state ok"><span className="dot ok puls" />läuft</span>;
+}
+
+function PauseKnopf({ s }: { s: Sitzung }) {
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState('');
+  const pausiert = !!s.pausiert;
+  const umschalten = async () => {
+    setLaeuft(true); setFehler('');
+    try {
+      const r = await sende<{ ok: boolean; fehler?: string }>('/api/pause', { projekt: s.projekt, pausiert: !pausiert });
+      if (!r.ok) setFehler(r.daten.fehler || 'Das hat nicht geklappt.');
+    } catch { setFehler('Der Leitstand-Server antwortet gerade nicht.'); }
+    setLaeuft(false);
+  };
+  return (
+    <>
+      <button className="btn" onClick={umschalten} disabled={laeuft} aria-describedby={`pause-erkl-${s.projekt}`}>
+        <Icon n={pausiert ? 'play' : 'pause'} />{laeuft ? 'Einen Moment …' : pausiert ? 'Fortsetzen' : 'Pause'}
+      </button>
+      <span className="pflicht" id={`pause-erkl-${s.projekt}`}>
+        {pausiert ? 'Pausiert: neue Aufträge warten, bis du fortsetzt.' : <>Laufendes wird fertig, Neues wartet. <Begriff k="pause">Was passiert dabei?</Begriff></>}
+      </span>
+      {fehler ? <span className="fehler-inline" role="alert">{fehler}</span> : null}
+    </>
+  );
 }
 
 function Zeile({ s, konten, offen, umschalten, jetzt }: { s: Sitzung; konten: Konto[]; offen: boolean; umschalten: () => void; jetzt: Date }) {
   const k = (id: string) => konten.find((x) => x.id === id);
   const anteil = s.gesamt ? Math.round((100 * s.fertig) / s.gesamt) : 0;
+  const p = encodeURIComponent(s.projekt);
   return (
     <li className="row" data-open={offen} data-projekt={s.projekt}>
       <button className="row-main" aria-expanded={offen} onClick={umschalten}>
-        <span className="proj"><b>{s.projekt}</b><small>{s.team.length} Rollen{s.seit ? ` · ${dauerSeit(s.seit, jetzt)}` : ''}</small></span>
+        <span className="proj"><b>{s.projekt}</b><small>{s.team.length} Rollen{s.seit ? `, ${dauerSeit(s.seit, jetzt)}` : ''}</small></span>
         <span className="tags">{s.team.map((t) => <Magnet key={t.name} rolle={t.rolle} label={anzeigeName(t.name)} sub={k(t.konto)?.kurz || t.konto} zustand={t.zustand} />)}</span>
         <span className="prog">
           <small><span>{s.gesamt ? `${s.fertig} von ${s.gesamt} Aufträgen` : 'noch keine Aufträge'}</span></small>
-          <span className="prog-bar"><i style={{ width: `${anteil}%` }} /></span>
+          <span className="prog-bar" role="progressbar" aria-valuenow={anteil} aria-valuemin={0} aria-valuemax={100} aria-label={`Fortschritt ${s.projekt}`}><i style={{ transform: `scaleX(${anteil / 100})` }} /></span>
           <Zustand s={s} />
         </span>
         <svg className="i chev" aria-hidden="true"><use href="#i-chev" /></svg>
@@ -36,22 +63,38 @@ function Zeile({ s, konten, offen, umschalten, jetzt }: { s: Sitzung; konten: Ko
             <li key={t.name}>
               <Magnet rolle={t.rolle} label={rollenLabel(t.name, t.rolle)} zustand={t.zustand} />
               <span className="was">{t.was}</span>
-              <span className="wer">{k(t.konto)?.name || t.konto} · {modellName(t.modell, k(t.konto)?.modelle)}</span>
+              <span className="wer">{k(t.konto)?.name || t.konto}, {modellName(t.modell, k(t.konto)?.modelle)}</span>
             </li>))}
           </ul>
         </div>
         <div className="row-actions">
-          <button className="btn" disabled title="Kommt mit Etappe U5 (Steuerung)"><Icon n="pause" />Pause</button>
-          <button className="btn" disabled title="Kommt mit Etappe U5 (Steuerung)"><Icon n="stop" />Stopp …</button>
-          <span className="pflicht">Pause und Stopp folgen mit Etappe U5. Das Team läuft in <Begriff k="herdr" />, Sitzung „fatman“.</span>
+          <PauseKnopf s={s} />
+          <span className="row-links">
+            <a className="btn btn-quiet" href={`#brett/${p}`}>Auftragsbrett</a>
+            <a className="btn btn-quiet" href={`#protokolle/${p}/alle`}>Protokoll</a>
+          </span>
         </div>
       </div></div>
     </li>
   );
 }
 
-export function Start({ lage, verbunden, jetzt }: { lage: Lage | null; verbunden: boolean; jetzt: Date }) {
-  const [filter, setFilter] = useState<Filter>('alle');
+function ErsteSchritte() {
+  const [weg, setWeg] = useState(() => { try { return localStorage.getItem('fm-hilfe-gesehen') === '1'; } catch { return true; } });
+  if (weg) return null;
+  const zu = () => { try { localStorage.setItem('fm-hilfe-gesehen', '1'); } catch { /* privat */ } setWeg(true); };
+  return (
+    <aside className="erste" aria-label="Erste Schritte">
+      <Icon n="bulb" />
+      <p>Neu im Leitstand? Die Hilfe zeigt in zwei Minuten, wie dein Team arbeitet und was jeder Begriff bedeutet.</p>
+      <a className="btn" href="#hilfe" onClick={zu}>Hilfe öffnen</a>
+      <button className="btn btn-quiet btn-icon" onClick={zu} aria-label="Hinweis ausblenden"><Icon n="x" /></button>
+    </aside>
+  );
+}
+
+export function Start({ lage, verbunden, jetzt, teil }: { lage: Lage | null; verbunden: boolean; jetzt: Date; teil: string[] }) {
+  const filter = (FILTER.find(([f]) => f === teil[1])?.[0] || 'alle') as Filter;
   const [zu, setZu] = useState<Record<string, boolean>>({});
   if (!lage) {
     return (
@@ -67,9 +110,10 @@ export function Start({ lage, verbunden, jetzt }: { lage: Lage | null; verbunden
   const istOffen = (p: string) => zu[p] ?? p === ersteOffen;
   return (
     <>
-      {lage.demo ? <p className="demo-note"><Icon n="info" /> Beispieldaten – Vorführmodus ohne echte Teams.</p> : null}
+      {lage.demo ? <p className="demo-note"><Icon n="info" /> Beispieldaten im Vorführmodus, ohne echte Teams.</p> : null}
       {!verbunden ? <p className="verbindung" role="status"><Icon n="warn" /> Verbindung zum Leitstand-Server unterbrochen. Er verbindet sich von selbst neu.</p> : null}
       {!lage.herdr && !lage.demo ? <p className="demo-note"><Icon n="info" /> Die herdr-Sitzung „fatman“ läuft gerade nicht. Sie startet mit dem ersten Team.</p> : null}
+      <ErsteSchritte />
       <section className="ampel" aria-labelledby="ampel-t" data-farbe={a.farbe}>
         <div className="ampel-light" aria-hidden="true">
           <span className={`r${a.farbe === 'rot' ? ' on' : ''}`} /><span className={`y${a.farbe === 'gelb' ? ' on' : ''}`} /><span className={`g${a.farbe === 'gruen' ? ' on' : ''}`} />
@@ -85,7 +129,7 @@ export function Start({ lage, verbunden, jetzt }: { lage: Lage | null; verbunden
             <h2 id="sitz-t">Sitzungen</h2><span className="count">{lage.sitzungen.length}</span>
             {lage.sitzungen.length ? (
               <div className="seg" role="group" aria-label="Filter">
-                {FILTER.map(([f, t]) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{t}</button>)}
+                {FILTER.map(([f, t]) => <a key={f} href={f === 'alle' ? '#start' : `#start/${f}`} aria-current={filter === f ? 'page' : undefined}>{t}</a>)}
               </div>) : null}
           </div>
           {lage.sitzungen.length === 0 ? (
@@ -94,7 +138,7 @@ export function Start({ lage, verbunden, jetzt }: { lage: Lage | null; verbunden
               <span className="mags"><Magnet rolle="taskmanager" /><Magnet rolle="worker" /><Magnet rolle="pruefer" /></span>
               <a className="btn btn-primary" href="#neu/1"><Icon n="plus" />Erste Sitzung anlegen</a>
             </div>
-          ) : liste.length === 0 ? <p className="empty-ok">Keine Sitzung mit diesem Filter.</p> : (
+          ) : liste.length === 0 ? <p className="empty-ok">Keine Sitzung mit diesem Filter. <a href="#start">Alle zeigen</a></p> : (
             <ul className="rows">{liste.map((s) => <Zeile key={s.projekt} s={s} konten={lage.konten} jetzt={jetzt} offen={istOffen(s.projekt)} umschalten={() => setZu({ ...zu, [s.projekt]: !istOffen(s.projekt) })} />)}</ul>
           )}
         </section>
@@ -104,15 +148,17 @@ export function Start({ lage, verbunden, jetzt }: { lage: Lage | null; verbunden
             <div className="panel-head"><h2 id="warte-t">Wartet auf dich</h2><span className="count">{lage.fragen.length}</span></div>
             {lage.fragen.length === 0 ? <p className="empty-ok">Nichts offen. Fragt eine Rolle etwas, erscheint es hier.</p> : lage.fragen.map((f) => (
               <div className="ask" key={f.id}>
-                <div className="ask-top"><Icon n="ask" /> {f.projekt} · {anzeigeName(f.von)} · <Begriff k="stufe2" /></div>
+                <div className="ask-top"><Icon n="ask" /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : `${anzeigeName(f.von)} fragt`}</span><Begriff k="stufe2" /></div>
                 <p>{f.text}</p>
+                {f.entscheidungen ? <div className="entscheidung">{f.entscheidungen}</div> : null}
+                <p className="hinweis">Antworten im Leitstand kommen mit dem sicheren Freigabe-Kanal (AP6). Bis dahin antwortest du im Terminal der Rolle.</p>
               </div>
             ))}
           </section>
           <section className="panel" aria-labelledby="kont-t">
-            <div className="panel-head"><h2 id="kont-t"><Begriff k="kontingent">Kontingente</Begriff></h2></div>
+            <div className="panel-head"><h2 id="kont-t"><Begriff k="kontingent">Kontingente</Begriff></h2><a className="panel-link" href="#kontingente">Verlauf</a></div>
             <div className="konten">{lage.konten.map((k) => <Kontingentring key={k.id} k={k} jetzt={jetzt} />)}</div>
-            <div className="legend"><span><i style={{ background: 'var(--ink)' }} />außen: <Begriff k="fenster" /></span><span><i style={{ background: 'var(--text-3)' }} />innen: Woche</span></div>
+            <div className="legend"><span><i className="leg-fuenf" />außen: <Begriff k="fenster" /></span><span><i className="leg-woche" />innen: Woche</span></div>
           </section>
         </div>
       </div>

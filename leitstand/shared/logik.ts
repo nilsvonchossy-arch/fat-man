@@ -1,5 +1,5 @@
 // Reine Logik ohne Ein-/Ausgabe: von Server und Oberfläche genutzt, mit Vitest geprüft.
-import type { Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, SitzungsZustand, Vorlage, Zuordnung } from './typen.ts';
+import type { BrettAuftrag, Ereignis, EreignisArt, Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, SitzungsZustand, Spalte, VerlaufPunkt, Vorlage, Zuordnung } from './typen.ts';
 
 export const ROLLEN_REIHENFOLGE: RollenArt[] = ['orchestrator', 'taskmanager', 'worker', 'pruefer', 'tester'];
 export const MAX_WORKER = 4;
@@ -174,15 +174,20 @@ export interface KurzLage {
   wartet: string[];
   steht: string[];
   sitzungen: { projekt: string; zustand: SitzungsZustand }[];
+  /** Tray 1.1: nur Prozentwerte je Konto, die gemessen sind oder deren Konto bereit ist. Keine Namen von Anmeldedateien, nichts Geheimes. */
+  konten: { id: KontoId; kurz: string; fuenf: number | null; woche: number | null }[];
 }
 
-export function kurzLage(lage: Pick<Lage, 'zeit' | 'sitzungen' | 'herdr'>): KurzLage {
+export function kurzLage(lage: Pick<Lage, 'zeit' | 'sitzungen' | 'herdr'> & { konten?: Konto[] }): KurzLage {
   const a = ampel(lage);
   const mit = (z: SitzungsZustand) => lage.sitzungen.filter((s) => s.zustand === z).map((s) => s.projekt);
+  const prozent = (x: number | null) => (x == null ? null : Math.round(x));
   return {
     zeit: lage.zeit, farbe: a.farbe, titel: a.titel, text: a.text,
     wartet: mit('wartet'), steht: mit('steht'),
     sitzungen: lage.sitzungen.map((s) => ({ projekt: s.projekt, zustand: s.zustand })),
+    konten: (lage.konten || []).filter((k) => k.bereit || k.fuenfStunden != null || k.woche != null)
+      .map((k) => ({ id: k.id, kurz: k.kurz, fuenf: prozent(k.fuenfStunden), woche: prozent(k.woche) })),
   };
 }
 
@@ -206,4 +211,114 @@ export function resetText(unix: number | null, jetzt: Date): string {
   const min = Math.round((unix * 1000 - jetzt.getTime()) / 60000);
   if (min <= 0) return 'Fenster beginnt neu';
   return min < 60 ? `neu in ${min} min` : `neu in ${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+/* ======================= Ausbau AP10: Brett, Verlauf, Protokoll (rein, ohne Ein-/Ausgabe) ======================= */
+
+/** Zeit aus den Werkzeugen (2026-11-28T18:01:02+0100 oder ISO) in Unix-Sekunden; ungültig = null. */
+export function zeitSek(s: unknown): number | null {
+  if (typeof s !== 'string' || !s) return null;
+  const d = new Date(s.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return isNaN(d.getTime()) ? null : Math.round(d.getTime() / 1000);
+}
+
+const kurz = (x: unknown, n = 160): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+export const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+
+/** Registerstatus (frei formuliert, Deutsch oder Englisch) auf eine Brettspalte abbilden. Unbekanntes bleibt „offen“. */
+export function spalteAus(status: string): Spalte {
+  const s = String(status || '').trim().toLowerCase();
+  if (/^(done|fertig|erledigt|pass|passed|abgenommen|integriert|merged)$/.test(s)) return 'fertig';
+  if (/(block|stufe.?2|wartet.?auf.?nils|fehl|fail|abgebrochen|abgelehnt|konflikt)/.test(s)) return 'blockiert';
+  if (/(pruef|prüf|review|test|abnahme|geliefert|delivered)/.test(s)) return 'pruefung';
+  if (/(arbeit|vergeben|zugestellt|running|läuft|laeuft|progress|aktiv|gestartet|started)/.test(s)) return 'arbeit';
+  return 'offen';
+}
+
+/** Register (tasks.json, vom Taskmanager geschrieben) in Brett-Aufträge. Felder werden tolerant gelesen und gekürzt. */
+export function brettAus(register: unknown, rueckgaben: Set<string>): BrettAuftrag[] {
+  const tasks = (register as { tasks?: unknown })?.tasks;
+  if (!Array.isArray(tasks)) return [];
+  const out: BrettAuftrag[] = [];
+  for (const roh of tasks.slice(0, 500)) {
+    const t = (roh || {}) as Record<string, unknown>;
+    const id = String(t.task_id ?? t.id ?? '');
+    if (!TASK_ID.test(id) || out.some((a) => a.id === id)) continue;
+    const status = kurz(t.status, 40) || 'offen';
+    const an = kurz(t.an ?? t.zugewiesen ?? t.assignee ?? t.worker ?? t.rolle, 40) || null;
+    const commit = kurz(t.commit ?? t.commit_id ?? t.head, 40);
+    out.push({ id, titel: kurz(t.titel ?? t.title ?? t.beschreibung, 140) || id, status, spalte: spalteAus(status), an,
+      commit: /^[0-9a-f]{7,40}$/i.test(commit) ? commit.slice(0, 12) : null, rueckgabe: rueckgaben.has(id) });
+  }
+  return out;
+}
+
+/** Verbrauchslog (verbrauch/<konto>/log.jsonl) in Punkte; sortiert, gleiche Zeit nur einmal. */
+export function verlaufAus(zeilen: unknown[], abSek = 0): VerlaufPunkt[] {
+  const zahl = (x: unknown) => (typeof x === 'number' && isFinite(x) ? Math.max(0, Math.min(100, Math.round(x * 10) / 10)) : null);
+  const m = new Map<number, VerlaufPunkt>();
+  for (const z of zeilen) {
+    const r = (z || {}) as Record<string, unknown>;
+    const t = zeitSek(r.zeit);
+    if (t == null || t < abSek) continue;
+    const p = { t, fuenf: zahl(r.fuenf_stunden_prozent), woche: zahl(r.woche_prozent) };
+    if (p.fuenf == null && p.woche == null) continue;
+    m.set(t, p);
+  }
+  return [...m.values()].sort((a, b) => a.t - b.t);
+}
+
+/** Tempo im 5-h-Fenster aus echten Messwerten der letzten Stunde. Fällt der Wert (neues Fenster), zählt nur der Teil danach. */
+export function tempo(punkte: VerlaufPunkt[], jetztSek: number, grenze = 90): { proStunde: number; bisGrenzeMin: number | null } | null {
+  let ps = punkte.filter((p) => p.fuenf != null && p.t >= jetztSek - 3600 && p.t <= jetztSek);
+  for (let i = ps.length - 1; i > 0; i--) if (ps[i].fuenf! < ps[i - 1].fuenf!) { ps = ps.slice(i); break; }
+  if (ps.length < 2) return null;
+  const a = ps[0], b = ps[ps.length - 1];
+  const h = (b.t - a.t) / 3600;
+  if (h < 1 / 6) return null; // weniger als 10 Minuten: zu wenig für eine ehrliche Schätzung
+  const proStunde = Math.round(((b.fuenf! - a.fuenf!) / h) * 10) / 10;
+  const bisGrenzeMin = proStunde > 0 && b.fuenf! < grenze ? Math.round(((grenze - b.fuenf!) / proStunde) * 60) : null;
+  return { proStunde, bisGrenzeMin };
+}
+
+/** Ehrlicher Satz zur Grenze: Kommt der Neustart des Fensters vor der geschätzten Grenze, wird sie in diesem Fenster nicht erreicht. */
+export function grenzeSatz(tp: { proStunde: number; bisGrenzeMin: number | null } | null, resetSek: number | null, jetztSek: number): string {
+  if (!tp) return 'keine Schätzung';
+  if (tp.bisGrenzeMin == null) return tp.proStunde > 0 ? 'Grenze schon erreicht' : 'keine Schätzung, der Wert steigt nicht';
+  if (resetSek != null && resetSek > jetztSek && tp.bisGrenzeMin * 60 > resetSek - jetztSek) return 'wird vor dem Neustart des Fensters nicht erreicht';
+  const h = Math.floor(tp.bisGrenzeMin / 60), m = tp.bisGrenzeMin % 60;
+  return `etwa ${h ? `${h} h ${m} min` : `${m} min`}, eine Schätzung`;
+}
+
+const ZUSTAND_KLAR: Record<string, string> = { working: 'arbeitet jetzt', idle: 'wartet auf den nächsten Auftrag', done: 'wartet auf den nächsten Auftrag', blocked: 'fragt etwas und wartet auf eine Antwort', 'kein-agent': 'läuft nicht mehr' };
+const zeigName = (n: unknown) => (n === 'pruefer' ? 'Prüfer' : kurz(n, 40));
+
+/** Eine Zeile aus bruecke/ereignisse.jsonl in Klartext. Unbekannte Arten bleiben sichtbar („sonst“), nichts wird erfunden. */
+export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
+  const r = (zeile || {}) as Record<string, unknown>;
+  const t = zeitSek(r.zeit);
+  if (t == null || typeof r.art !== 'string') return null;
+  const task = TASK_ID.test(String(r.task_id ?? '')) ? String(r.task_id) : null;
+  const e = (art: EreignisArt, text: string, wer: unknown = null): Ereignis => ({ t, projekt, art, text, wer: wer ? zeigName(wer) : null, task });
+  const auftrag = task ? `Auftrag ${task}` : 'Ein Auftrag';
+  switch (r.art) {
+    case 'anfrage_angenommen': return e('auftrag', `${auftrag} für ${zeigName(r.an)} angenommen`, r.an);
+    case 'auftrag_fertig': return r.rueckgabe ? e('auftrag', `${zeigName(r.an)} hat ${task ?? 'den Auftrag'} abgeschlossen, die Rückgabe liegt vor`, r.an)
+      : e('problem', `${zeigName(r.an)} hat ${task ?? 'den Auftrag'} ohne Rückgabe beendet (Zustand ${kurz(r.status, 30) || 'unbekannt'})`, r.an);
+    case 'rueckgabe': return e('rueckgabe', `Rückgabe zu ${task ?? 'einem Auftrag'} eingesammelt`, r.name);
+    case 'commit': return e('commit', `Commit ${kurz(r.commit, 12)} auf dem Branch von ${zeigName(r.name)}`, r.name);
+    case 'commit_fehler': return e('problem', `Commit für ${zeigName(r.name)} ging nicht: ${kurz(r.grund)}`, r.name);
+    case 'anfrage_abgelehnt': return e('problem', `Auftrag abgelehnt: ${kurz(r.grund)}`);
+    case 'anfrage_pausiert': return e('pause', 'Neuer Auftrag zurückgestellt, die Sitzung ist pausiert');
+    case 'pause_gesetzt': return e('pause', 'Du hast die Sitzung pausiert. Neue Aufträge warten.', 'Nils');
+    case 'pause_aufgehoben': return e('pause', 'Du hast die Sitzung fortgesetzt', 'Nils');
+    case 'zustand': {
+      const klar = ZUSTAND_KLAR[String(r.status)];
+      return e(r.status === 'blocked' || r.status === 'kein-agent' ? 'problem' : 'sonst', `${zeigName(r.name)} ${klar || `meldet ${kurz(r.status, 30)}`}`, r.name);
+    }
+    case 'meldung': return e('sonst', 'Sammelmeldung an den Taskmanager geschickt', 'taskmanager');
+    case 'meldung_fehler': case 'name_fehler': return e('problem', `Brücke: ${kurz(r.grund)}`, r.name);
+    case 'name_gesetzt': return e('sonst', `Bereich für ${zeigName(r.name)} benannt`, r.name);
+    default: return e('sonst', `Brücke meldet „${kurz(r.art, 40)}“`);
+  }
 }

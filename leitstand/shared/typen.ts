@@ -18,6 +18,8 @@ export interface Mitglied {
 
 export interface Sitzung {
   projekt: string;
+  /** Pause von Nils über den Leitstand (bruecke/pause.json): keine neuen Aufträge. */
+  pausiert?: boolean;
   seit: string | null;   // ISO-Zeit des Teamstarts
   zustand: SitzungsZustand;
   fertig: number;        // erledigte Aufträge laut Register
@@ -30,6 +32,8 @@ export interface Frage {
   projekt: string;
   von: string;           // Rollenname
   text: string;
+  /** Offene Entscheidungen aus <steuer>/entscheidungen-offen.md (Klartext des Taskmanagers), falls vorhanden. */
+  entscheidungen?: string;
 }
 
 export interface Modell { id: string; name: string }
@@ -80,3 +84,25 @@ export interface Plan {
 }
 
 export interface StartErgebnis { ok: boolean; trocken: boolean; schritte: string[]; ausgabe: string; fehler?: string }
+
+/* ---------- Auftragsbrett (U2) ---------- */
+export type Spalte = 'offen' | 'arbeit' | 'pruefung' | 'fertig' | 'blockiert';
+export interface BrettAuftrag {
+  id: string;
+  titel: string;
+  status: string;        // Rohwert aus dem Register
+  spalte: Spalte;
+  an: string | null;     // zugewiesene Rolle
+  commit: string | null;
+  rueckgabe: boolean;    // <steuer>/rueckgaben/<id>.md liegt vor
+}
+export interface Brett { projekt: string; stand: string | null; auftraege: BrettAuftrag[] }
+export interface Rueckgabe { projekt: string; id: string; text: string; gekuerzt: boolean; stand: string | null }
+
+/* ---------- Kontingent-Verlauf (U2) ---------- */
+export interface VerlaufPunkt { t: number; fuenf: number | null; woche: number | null } // t = Unix-Sekunden
+export interface KontoVerlauf { konto: KontoId; name: string; punkte: VerlaufPunkt[]; fuenfReset: number | null; wocheReset: number | null }
+
+/* ---------- Protokoll (U5) ---------- */
+export type EreignisArt = 'auftrag' | 'rueckgabe' | 'commit' | 'problem' | 'pause' | 'sonst';
+export interface Ereignis { t: number; projekt: string; art: EreignisArt; text: string; wer: string | null; task: string | null }

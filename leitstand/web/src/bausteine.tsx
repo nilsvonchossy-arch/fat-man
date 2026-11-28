@@ -26,6 +26,10 @@ export function IconSprite() {
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5M12 7.8v.1" /></symbol>
       <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" /></symbol>
       <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z" /><path d="M12 10v4.5M12 17.3v.1" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V20a.5.5 0 01-.5.5h-10.5a.5.5 0 01-.5-.5V4a.5.5 0 01.5-.5z" /><path d="M14 3.5V8h4M9 12.5h6M9 16h6" /></symbol>
+      <symbol id="i-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5" /><path d="M3 12h5.5M15.5 12H21" /></symbol>
+      <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" /></symbol>
     </svg>
   );
 }
@@ -98,7 +102,8 @@ export function Kontingentring({ k, jetzt }: { k: Konto; jetzt: Date }) {
   const f = k.fuenfStunden, w = k.woche;
   const o = umfang(40), i = umfang(31);
   const farbe = f == null ? 'var(--text-3)' : f >= 90 ? 'var(--stop)' : f >= 75 ? 'var(--wait)' : 'var(--ink)';
-  const unterzeile = [w != null ? `Woche ${Math.round(w)} %` : null, f == null ? (w != null ? '5-h-Fenster ohne Messwert' : verbrauchUnbekannt(k.id) ? 'Verbrauch nicht messbar' : 'noch keine Messwerte') : k.geschaetzt ? 'Werte geschätzt' : resetText(k.fuenfReset, jetzt)].filter(Boolean).join(' · ');
+  const zeilen = [w != null ? `Woche ${Math.round(w)} %` : null, f == null ? (w != null ? '5-h-Fenster ohne Messwert' : verbrauchUnbekannt(k.id) ? 'Verbrauch nicht messbar' : 'noch keine Messwerte') : k.geschaetzt ? 'Werte geschätzt' : resetText(k.fuenfReset, jetzt)].filter(Boolean);
+  const unterzeile = zeilen.map((z, i) => <span key={i} className="zeile">{z}</span>);
   return (
     <div className="konto" data-konto={k.id}>
       <svg className="ring" viewBox="0 0 92 92" role="img" aria-label={`${k.name}: 5-Stunden-Fenster ${f == null ? 'unbekannt' : `${Math.round(f)} Prozent`}, Woche ${w == null ? 'unbekannt' : `${Math.round(w)} Prozent`}`}>

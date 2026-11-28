@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kurzLage } from '../shared/logik.ts';
 import type { Plan, Vorlage } from '../shared/typen.ts';
-import { DEMO_PROJEKTE, demoKonten, demoLage } from './demo.ts';
-import { konten, lage, projekte, umgebung } from './quellen.ts';
+import { DEMO_PROJEKTE, demoBrett, demoKonten, demoLageVoll, demoPauseSetzen, demoProtokoll, demoRueckgabe, demoVerlauf } from './demo.ts';
+import { brett, konten, lage, pauseSetzen, projekte, protokoll, rueckgabe, umgebung, verlauf } from './quellen.ts';
 import { starte } from './teamstart.ts';
 
 const PORT = Number(process.env.FM_PORT || 4747);
@@ -51,10 +51,35 @@ function eigeneVorlagen(): Vorlage[] {
   try { return JSON.parse(fs.readFileSync(vorlagenDatei, 'utf8')); } catch { return DEMO ? [{ id: 'eigen-codexlastig', name: 'Codex-lastig', text: 'Eigene Vorlage', eigene: true, rollen: { orchestrator: 0, taskmanager: 1, worker: 3, pruefer: 1, tester: 0 } }] : []; }
 }
 
-const holeLage = () => (DEMO ? Promise.resolve(demoLage()) : lage(u));
+const holeLage = () => (DEMO ? Promise.resolve(demoLageVoll()) : lage(u));
 const holeKonten = () => (DEMO ? Promise.resolve(demoKonten()) : konten(u));
 
 async function api(req: http.IncomingMessage, res: http.ServerResponse, pfad: string) {
+  const q = new URL(req.url || '/', `http://${HOST}`).searchParams;
+  // Ausbau AP10: nur lesen, Projektnamen geprüft (steuerVon), geschützte Projekte unsichtbar
+  if (req.method === 'GET' && pfad === '/api/brett') {
+    const b = DEMO ? demoBrett(q.get('projekt') || '') : brett(u, q.get('projekt') || '');
+    return b ? json(res, 200, b) : json(res, 404, { fehler: 'Projekt nicht gefunden.' });
+  }
+  if (req.method === 'GET' && pfad === '/api/rueckgabe') {
+    const r = DEMO ? demoRueckgabe(q.get('projekt') || '', q.get('id') || '') : rueckgabe(u, q.get('projekt') || '', q.get('id') || '');
+    return r ? json(res, 200, r) : json(res, 404, { fehler: 'Keine Rückgabe gefunden.' });
+  }
+  if (req.method === 'GET' && pfad === '/api/verlauf') {
+    const tage = q.get('tage') === '7' ? 7 : 1;
+    return json(res, 200, DEMO ? demoVerlauf(tage) : verlauf(u, tage));
+  }
+  if (req.method === 'GET' && pfad === '/api/protokoll') {
+    const p = q.get('projekt') || null;
+    const e = DEMO ? (p && !['csv-tool', 'fm-probe'].includes(p) ? null : demoProtokoll(p)) : protokoll(u, p);
+    return e ? json(res, 200, e) : json(res, 404, { fehler: 'Projekt nicht gefunden.' });
+  }
+  if (req.method === 'POST' && pfad === '/api/pause') {
+    const k = await koerper<{ projekt?: unknown; pausiert?: unknown }>(req);
+    if (typeof k?.projekt !== 'string' || typeof k.pausiert !== 'boolean') return json(res, 400, { fehler: 'projekt und pausiert fehlen.' });
+    const r = DEMO ? demoPauseSetzen(k.projekt, k.pausiert) : pauseSetzen(u, k.projekt, k.pausiert);
+    return json(res, r.ok ? 200 : 400, r);
+  }
   if (req.method === 'GET' && pfad === '/api/lage') return json(res, 200, await holeLage());
   // Tray-Starter (AP9): nur lesen, gleiche Schutzregeln wie alle Routen (eigener Host, keine fremde Herkunft).
   if (req.method === 'GET' && pfad === '/api/kurz') return json(res, 200, kurzLage(await holeLage()));

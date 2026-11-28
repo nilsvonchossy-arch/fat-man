@@ -202,6 +202,34 @@ class TestAnfragen(Grund):
         self.assertEqual(reihenfolge, [("start", "T-a"), ("ende", "T-a"), ("start", "T-b"), ("ende", "T-b")])
 
 
+class TestPause(Grund):
+    def test_pause_haelt_neue_auftraege_an_und_fortsetzen_nimmt_wieder_an(self):
+        pause = os.path.join(self.steuer, "bruecke", "pause.json")
+        schreib(pause, json.dumps({"pausiert": True, "seit": "2026-11-28T18:00:00Z", "von": "Nils (Leitstand)"}))
+        self.anfrage("P1", an="worker-1", task_id="T-P1", text="Funktion schreiben")
+        a = self.antwort("P1")
+        self.assertEqual(a["status"], "pausiert")
+        self.assertFalse(a["ok"])
+        self.assertIn("pausiert", a["grund"])
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p2"], "in der Pause wird nichts zugestellt")
+        self.assertTrue(lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["pausiert"])
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()]
+        self.assertIn("anfrage_pausiert", arten)
+        # Fortsetzen: Pause aufheben, neue Anfrage wird angenommen
+        schreib(pause, json.dumps({"pausiert": False}))
+        self.anfrage("P2", an="worker-1", task_id="T-P2", text="Funktion schreiben")
+        self.br.runde()
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()]
+        self.assertIn("anfrage_angenommen", arten)
+        self.assertFalse(lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["pausiert"])
+
+    def test_kaputte_pausedatei_gilt_nicht_als_pause(self):
+        schreib(os.path.join(self.steuer, "bruecke", "pause.json"), "{kaputt")
+        self.assertFalse(self.br.pausiert())
+        schreib(os.path.join(self.steuer, "bruecke", "pause.json"), json.dumps({"pausiert": "ja"}))
+        self.assertFalse(self.br.pausiert(), "nur echtes true pausiert")
+
+
 class TestLagebild(Grund):
     def test_namen_status_und_hinweis(self):
         self.br.runde()

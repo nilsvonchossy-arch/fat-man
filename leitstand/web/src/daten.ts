@@ -30,6 +30,33 @@ export function useLage(): { lage: Lage | null; verbunden: boolean } {
   return { lage, verbunden };
 }
 
+/** Einmal laden und alle `ms` neu laden (0 = nie); vier Zustände: lädt, Fehler, leer/voll entscheidet die Ansicht. */
+export function useHole<T>(pfad: string | null, ms = 0): { daten: T | null; fehler: string | null; laedt: boolean; neu: () => void } {
+  const [daten, setDaten] = useState<T | null>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [laedt, setLaedt] = useState(true);
+  const [runde, setRunde] = useState(0);
+  useEffect(() => {
+    if (!pfad) { setDaten(null); setLaedt(false); return; }
+    let aus = false;
+    setLaedt(true);
+    const laden = () => hole<T>(pfad).then((d) => { if (!aus) { setDaten(d); setFehler(null); } })
+      .catch((e: Error) => { if (!aus) setFehler(/: 404$/.test(e.message) ? 'nicht gefunden' : 'nicht erreichbar'); })
+      .finally(() => { if (!aus) setLaedt(false); });
+    laden();
+    const t = ms ? setInterval(laden, ms) : null;
+    const sichtbar = () => { if (document.visibilityState === 'visible') laden(); };
+    document.addEventListener('visibilitychange', sichtbar);
+    return () => { aus = true; if (t) clearInterval(t); document.removeEventListener('visibilitychange', sichtbar); };
+  }, [pfad, ms, runde]);
+  return { daten, fehler, laedt, neu: () => setRunde((r) => r + 1) };
+}
+
+/** Teil der Adresse nach „#bereich/“: Ansicht, Filter und Auswahl stehen in der URL (teilbar, Zurück-Taste geht). */
+export function teile(hash: string): string[] {
+  return hash.replace(/^#/, '').split('/').map((t) => { try { return decodeURIComponent(t); } catch { return ''; } });
+}
+
 export function useJetzt(ms = 30000): Date {
   const [jetzt, setJetzt] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setJetzt(new Date()), ms); return () => clearInterval(t); }, [ms]);

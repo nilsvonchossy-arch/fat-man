@@ -16,7 +16,28 @@ export const BEGRIFFE: Record<string, [string, string]> = {
   worktree: ['Arbeitskopie', 'Ein eigener Ordner mit dem Projekt für genau einen Worker. Fachwort: Worktree.'],
   auftrag: ['Auftrag', 'Ein kleines, prüfbares Arbeitspaket, z. B. „Funktion schreiben und testen“. Das Auftragsbrett zeigt alle.'],
   herdr: ['herdr', 'Das Programm, in dem die Rollen deines Teams im Hintergrund laufen. Du brauchst es nicht selbst zu bedienen.'],
+  pause: ['Pause', 'Das Team nimmt keine neuen Aufträge an. Was gerade läuft, wird fertig. Die Rollen bleiben offen, Fortsetzen geht jederzeit.'],
+  register: ['Register', 'Die Liste aller Aufträge eines Projekts (tasks.json). Nur der Taskmanager schreibt sie. Das Auftragsbrett zeigt sie als Spalten.'],
+  rueckgabe: ['Rückgabe', 'Der Bericht einer Rolle zu ihrem Auftrag: was erledigt ist, welche Tests liefen, was offen bleibt.'],
+  bruecke: ['Brücke', 'Der Bote zwischen Taskmanager und den anderen Rollen. Sie stellt Aufträge zu, sammelt Rückgaben ein und schreibt das Protokoll.'],
+  commit: ['Commit', 'Ein gespeicherter Arbeitsstand im Projekt (Git). Jeder Worker committet auf seinem eigenen Zweig.'],
+  pruefung: ['Prüfung', 'Eine Lieferung zählt erst, wenn der Prüfer sie unabhängig geprüft hat (PASS).'],
+  tempo: ['Tempo', 'Wie schnell das 5-h-Fenster gerade voll wird, gemessen über die letzte Stunde. Eine Schätzung, keine Garantie.'],
 };
+
+/** Spalten des Auftragsbretts: Reihenfolge = Weg eines Auftrags. */
+export const SPALTEN: { id: import('../../shared/typen.ts').Spalte; name: string; leer: string }[] = [
+  { id: 'offen', name: 'Offen', leer: 'Kein offener Auftrag.' },
+  { id: 'arbeit', name: 'In Arbeit', leer: 'Gerade arbeitet niemand an einem Auftrag.' },
+  { id: 'pruefung', name: 'In Prüfung', leer: 'Nichts wartet auf den Prüfer.' },
+  { id: 'blockiert', name: 'Blockiert', leer: 'Nichts blockiert.' },
+  { id: 'fertig', name: 'Fertig', leer: 'Noch nichts abgenommen.' },
+];
+
+export const EREIGNIS_ARTEN: { id: 'alle' | import('../../shared/typen.ts').EreignisArt; name: string }[] = [
+  { id: 'alle', name: 'Alle' }, { id: 'auftrag', name: 'Aufträge' }, { id: 'rueckgabe', name: 'Rückgaben' },
+  { id: 'commit', name: 'Commits' }, { id: 'problem', name: 'Probleme' }, { id: 'pause', name: 'Pausen' },
+];
 
 export const SCHRITTE = ['Projekt', 'Vorlage', 'Rollen', 'Anbieter & Modell', 'Grenzen', 'Zusammenfassung'];
 

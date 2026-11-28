@@ -11,7 +11,7 @@ test.describe('U1 Teamübersicht', () => {
     const csv = page.locator('.row[data-projekt="csv-tool"]');
     await expect(csv.getByText('Was passiert gerade?')).toBeVisible();
     await expect(csv.locator('.lage li')).toHaveCount(6);
-    await expect(csv.getByText('Codex · GPT-6.2-Sol').first()).toBeVisible();
+    await expect(csv.getByText('Codex, GPT-6.2-Sol').first()).toBeVisible();
     // fm-probe wartet, Prüfer-Schild trägt deutschen Namen
     const probe = page.locator('.row[data-projekt="fm-probe"]');
     await expect(probe.getByText('wartet auf dich')).toBeVisible();
@@ -19,7 +19,8 @@ test.describe('U1 Teamübersicht', () => {
     await probe.locator('.row-main').click();
     await expect(probe.locator('.row-main')).toHaveAttribute('aria-expanded', 'true');
     // Wartet auf dich + Kontingente (Konto 1 gesperrt, Gemini optional)
-    await expect(page.locator('#fragen .ask')).toHaveCount(1);
+    await expect(page.locator('#fragen .ask')).toHaveCount(2);
+    await expect(page.locator('#fragen .entscheidung')).toContainText('vitest');
     await expect(page.locator('[data-konto="konto2"]')).toContainText('34 %');
     await expect(page.locator('[data-konto="konto1"]')).toContainText('Gesperrt bis 23.11. – gehört Little Boy/JUB');
     await expect(page.locator('[data-konto="agy"]')).toContainText('Verbrauch nicht messbar');
@@ -29,7 +30,8 @@ test.describe('U1 Teamübersicht', () => {
 
   test('Filter und Fachbegriff zum Antippen', async ({ page }) => {
     await page.goto('/#start');
-    await page.getByRole('button', { name: 'Wartet', exact: true }).click();
+    await page.getByRole('link', { name: 'Wartet', exact: true }).click();
+    await expect(page).toHaveURL(/#start\/wartet$/);
     await expect(page.locator('.rows > .row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Kontingente' }).click();
     await expect(page.getByRole('tooltip').filter({ hasText: '5-Stunden-Fenster' })).toBeVisible();
@@ -142,7 +144,8 @@ test('Kurzlage für den Tray-Starter: lesbar ohne Herkunft, fremde Herkunft und 
   const k = await r.json();
   expect(k).toMatchObject({ farbe: 'gelb', titel: 'Eine Sitzung wartet auf dich.', wartet: ['fm-probe'], steht: [] });
   expect(k.sitzungen).toEqual([{ projekt: 'csv-tool', zustand: 'laeuft' }, { projekt: 'fm-probe', zustand: 'wartet' }]);
-  expect(Object.keys(k).sort()).toEqual(['farbe', 'sitzungen', 'steht', 'text', 'titel', 'wartet', 'zeit']);
+  expect(Object.keys(k).sort()).toEqual(['farbe', 'konten', 'sitzungen', 'steht', 'text', 'titel', 'wartet', 'zeit']);
+  expect(k.konten.map((x: { id: string }) => x.id)).toEqual(['konto2', 'codex', 'agy']);
   const herkunft = await request.get('/api/kurz', { headers: { Origin: 'https://claude.ai' } });
   expect(herkunft.status()).toBe(403);
   const host = await request.get('/api/kurz', { headers: { Host: 'boese.example:4749' } });
