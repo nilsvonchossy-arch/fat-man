@@ -80,7 +80,7 @@ export function Begriff({ k, children }: { k: string; children?: ReactNode }) {
         setPos({ left: Math.max(12, Math.min(r.left, innerWidth - 312)), top: r.bottom + 8 });
         setOffen((o) => !o);
       }}>{children || titel}</button>
-      <span className={`pop${offen ? ' show' : ''}`} role="tooltip" style={pos}><b>{titel}</b>{text}</span>
+      {offen ? <span className="pop" role="tooltip" style={pos}><b>{titel}</b>{text}</span> : null}
     </>
   );
 }

@@ -220,6 +220,8 @@ async function kontenErkennen(u: Umgebung) {
   if (fs.existsSync(path.join(bin, 'codex'))) {
     const st = await werkzeug(path.join(bin, 'codex'), ['login', 'status'], u);
     codexBereit = st.ok && /logged in/i.test(st.out);
+    // Nach einer frischen Installation fehlt der Modellkatalog: einmal holen (kein Modellaufruf, kein Kontingent)
+    if (codexBereit && !fs.existsSync(path.join(u.heim, '.codex', 'models_cache.json'))) await werkzeug(path.join(bin, 'codex'), ['debug', 'models'], u, 30000);
     const cache = liesJson<{ models?: { slug: string; display_name?: string; visibility?: string; priority?: number }[] }>(path.join(u.heim, '.codex', 'models_cache.json'));
     codexModelle = (cache?.models || []).filter((m) => m.visibility === 'list').sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99)).slice(0, 8)
       .map((m) => ({ id: m.slug, name: m.display_name || m.slug }));

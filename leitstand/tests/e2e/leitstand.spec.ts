@@ -36,7 +36,7 @@ test.describe('U1 Teamübersicht', () => {
     await page.getByRole('button', { name: 'Kontingente' }).click();
     await expect(page.getByRole('tooltip').filter({ hasText: '5-Stunden-Fenster' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.pop.show')).toHaveCount(0);
+    await expect(page.locator('.pop')).toHaveCount(0);
   });
 
   test('Thema umschalten und merken', async ({ page }) => {

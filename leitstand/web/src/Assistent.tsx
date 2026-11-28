@@ -36,7 +36,7 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
     if (fehlt.length) setPlan((x) => ({ ...x, zuordnung: { ...Object.fromEntries(fehlt.map((i) => [i.key, v[i.key]])), ...x.zuordnung } }));
   }, [plan.rollen, plan.zuordnung, konten]);
 
-  useEffect(() => { document.title = `Neue Sitzung · ${SCHRITTE[schritt - 1]} – Fat Man`; }, [schritt]);
+  useEffect(() => { document.title = `Neue Sitzung, ${SCHRITTE[schritt - 1]} – Fat Man`; }, [schritt]);
 
   const setze = (teil: Partial<Plan>) => setPlan((x) => ({ ...x, ...teil }));
   const inst = instanzen(plan.rollen);
@@ -79,7 +79,7 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
           const k = z && konto(z.konto);
           const neu = !gesehen.current.has(i.key);
           gesehen.current.add(i.key);
-          return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz} · ${modellName(z.modell, k.modelle)}` : 'noch offen'} neu={neu} />;
+          return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz}, ${modellName(z.modell, k.modelle)}` : 'noch offen'} neu={neu} />;
         })}
       </div></div>
       <h3>Verbrauch vor dem Start</h3>
@@ -94,7 +94,7 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
             <div className="est-row" key={id} data-konto={id}>
               <div className="lbl"><b>{k.name}</b><span>{verbrauchUnbekannt(k.id) ? 'noch nicht messbar, vorsichtig ' : ''}ca. {Math.round(v || 0)} % / Stunde</span></div>
               <div className="est-bar" title={`jetzt ${Math.round(jetzt)} %, nach einer Stunde ca. ${Math.round(nach)} %`}>
-                <i style={{ width: `${nach}%`, background: `linear-gradient(to right, var(--text-3) 0 ${nach ? (jetzt / nach) * 100 : 0}%, ${knapp ? 'var(--wait)' : 'var(--ink)'} ${nach ? (jetzt / nach) * 100 : 0}% 100%)` }} />
+                <i style={{ transform: `scaleX(${nach / 100})`, background: `linear-gradient(to right, var(--text-3) 0 ${nach ? (jetzt / nach) * 100 : 0}%, ${knapp ? 'var(--wait)' : 'var(--ink)'} ${nach ? (jetzt / nach) * 100 : 0}% 100%)` }} />
               </div>
             </div>
           );
@@ -153,7 +153,7 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
       <div className="accounts">{konten.map((k) => (
         <div key={k.id} className={`acc${k.bereit ? '' : ' off'}`} data-konto={k.id}>
           <b>{k.bereit ? <span className="dot ok" /> : <Icon n="lock" />}{k.name}</b>
-          <small>{k.bereit ? `angemeldet · ${k.modelle.length} Modelle` : k.grund}{k.anmelden ? (k.anleitung ? ` · Anmelden: ${k.anleitung}` : ' · Anmelden im Terminal, Anleitung folgt') : ''}</small>
+          <small>{k.bereit ? `angemeldet, ${k.modelle.length} Modelle` : k.grund}{k.anmelden ? (k.anleitung ? `. Anmelden: ${k.anleitung}` : '. Anmelden im Terminal, Anleitung folgt') : ''}</small>
         </div>))}
       </div>
       {!hinweisWeg ? (
@@ -207,9 +207,9 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
       <dl className="sum">
         <div className="sum-row"><dt>Projekt</dt><dd>{plan.projekt}{plan.neu ? ` (neu, ${ARTEN.find(([a]) => a === plan.art)?.[1]})` : ''}</dd></div>
         <div className="sum-row"><dt>Vorlage</dt><dd>{v ? v.name : 'angepasst'}</dd></div>
-        <div className="sum-row"><dt>Team</dt><dd><span className="tags">{inst.map((i) => { const z = plan.zuordnung[i.key]; const k = z && konto(z.konto); return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz} · ${modellName(z.modell, k.modelle)}` : 'offen'} />; })}</span></dd></div>
-        <div className="sum-row"><dt>Grenzen</dt><dd>Keine neuen Aufträge ab {plan.grenze5} % im 5-h-Fenster · Rückfrage ab {plan.grenzeWoche} % der Woche</dd></div>
-        <div className="sum-row"><dt>Verbrauch</dt><dd>{Object.entries(je).map(([id, x]) => `${konto(id as KontoId)?.name}: ca. ${Math.round(x || 0)} % pro Stunde${verbrauchUnbekannt(id as KontoId) ? ' (noch nicht messbar, vorsichtig geschätzt)' : ''}`).join(' · ')}</dd></div>
+        <div className="sum-row"><dt>Team</dt><dd><span className="tags">{inst.map((i) => { const z = plan.zuordnung[i.key]; const k = z && konto(z.konto); return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz}, ${modellName(z.modell, k.modelle)}` : 'offen'} />; })}</span></dd></div>
+        <div className="sum-row"><dt>Grenzen</dt><dd>Keine neuen Aufträge ab {plan.grenze5} % im 5-h-Fenster, Rückfrage ab {plan.grenzeWoche} % der Woche</dd></div>
+        <div className="sum-row"><dt>Verbrauch</dt><dd>{Object.entries(je).map(([id, x]) => `${konto(id as KontoId)?.name}: ca. ${Math.round(x || 0)} % pro Stunde${verbrauchUnbekannt(id as KontoId) ? ' (noch nicht messbar, vorsichtig geschätzt)' : ''}`).join('; ')}</dd></div>
         <div className="sum-row"><dt>Benachrichtigung</dt><dd>Leitstand{plan.telegram ? ' und Telegram' : ''}</dd></div>
       </dl>
       {fehler.length ? <ul className="fehlerliste" role="alert">{fehler.map((f) => <li key={f}>{f}</li>)}</ul> : null}

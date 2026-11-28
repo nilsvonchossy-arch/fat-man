@@ -8,11 +8,12 @@ import { anzeigeName, modellName, rollenLabel } from './texte.ts';
 type Filter = 'alle' | 'laeuft' | 'wartet' | 'pausiert';
 const FILTER: [Filter, string][] = [['alle', 'Alle'], ['laeuft', 'Laufend'], ['wartet', 'Wartet'], ['pausiert', 'Pausiert']];
 
+/** Zustand als Wort mit Symbol aus demselben Satz wie überall (keine Deko-Punkte, hallmark 63). */
 function Zustand({ s }: { s: Sitzung }) {
-  if (s.zustand === 'wartet') return <span className="state wait"><span className="dot wait" />wartet auf dich</span>;
+  if (s.zustand === 'wartet') return <span className="state wait"><Icon n="ask" />wartet auf dich</span>;
   if (s.zustand === 'pausiert') return <span className="state idle"><Icon n="pause" />pausiert</span>;
-  if (s.zustand === 'steht') return <span className="state stop"><span className="dot aus" />steht</span>;
-  return <span className="state ok"><span className="dot ok puls" />läuft</span>;
+  if (s.zustand === 'steht') return <span className="state stop"><Icon n="stop" />steht</span>;
+  return <span className="state ok"><Icon n="play" />läuft</span>;
 }
 
 function PauseKnopf({ s }: { s: Sitzung }) {

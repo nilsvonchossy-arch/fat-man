@@ -77,7 +77,10 @@ test('Menü je Zustand', () => {
   assert.ok(!aus.some((e) => e.aktion === 'beenden'));
   const w = L.menue(kurz('gelb', [['fm-probe', 'wartet'], ['csv-tool', 'laeuft']]), false);
   assert.equal(w[0].label, 'T'); assert.equal(w[0].enabled, false);
-  assert.ok(w.some((e) => e.label === 'fm-probe · wartet auf dich' && e.href === 'http://localhost:4747'));
+  assert.ok(w.some((e) => e.label === 'fm-probe: wartet auf dich' && e.href === 'http://localhost:4747/#fragen'));
+  assert.ok(w.some((e) => e.label === 'csv-tool: läuft' && e.href === 'http://localhost:4747/#brett/csv-tool'));
+  assert.ok(w.some((e) => e.label === 'Auftragsbrett') && w.some((e) => e.label === 'Kontingente'));
+  assert.ok(w.every((e) => !String(e.label || '').includes('·')), 'keine Punkt-Ketten (hallmark)');
   assert.ok(w.some((e) => e.label === 'Leitstand öffnen'));
   assert.ok(!w.some((e) => e.aktion === 'beenden'), 'extern gestartet: Tray beendet nicht');
   assert.ok(L.menue(kurz('gruen', [['a', 'laeuft']]), true).some((e) => e.aktion === 'beenden'));
@@ -112,4 +115,36 @@ test('Symbol: Form je Zustand', () => {
   assert.match(L.symbolSvg('aus'), /opacity="0.45"/);
   assert.equal(L.symbolSvg('veraltet'), L.symbolSvg('aus'));
   assert.match(L.symbolSvg('laeuft'), /#1d8a4c/);
+});
+
+test('Tray 1.1: Konten aus der Kurzlage, nur gültige Einträge', () => {
+  const d = L.deuteAntwort(0, JSON.stringify({ farbe: 'gruen', sitzungen: [], konten: [
+    { id: 'konto2', kurz: 'K2', fuenf: 34.4, woche: 61 }, { id: '../x', kurz: 'X', fuenf: 1 }, { id: 'codex', kurz: 'Codex', fuenf: 'viel', woche: null }] }));
+  assert.deepEqual(d.konten, [{ id: 'konto2', kurz: 'K2', fuenf: 34, woche: 61 }, { id: 'codex', kurz: 'Codex', fuenf: null, woche: null }]);
+  assert.deepEqual(L.deuteAntwort(0, JSON.stringify({ farbe: 'gruen', sitzungen: [] })).konten, []);
+});
+
+test('Tray 1.1: Hinweis, wenn ein Konto die Grenze überschreitet, nur einmal', () => {
+  const k = (fuenf, woche) => ({ ...kurz('gruen', [['a', 'laeuft']]), konten: [{ id: 'konto2', kurz: 'K2', fuenf, woche }] });
+  assert.deepEqual(L.hinweise(k(80, 50), k(91, 50), alles, false), ['K2 hat 91 % im 5-h-Fenster erreicht. Der Taskmanager vergibt auf diesem Konto keine neuen Aufträge mehr.']);
+  assert.deepEqual(L.hinweise(k(91, 50), k(93, 50), alles, false), [], 'schon drüber: kein zweiter Hinweis');
+  assert.match(L.hinweise(k(10, 84), k(12, 85), alles, false)[0], /85 % der Woche/);
+  assert.deepEqual(L.hinweise(k(80, 50), k(91, 50), { ...alles, hinweisKontingent: false }, false), []);
+  assert.deepEqual(L.hinweise(k(null, 50), k(95, 50), alles, false), [], 'ohne alten Messwert kein Hinweis');
+});
+
+test('Tray 1.1: Ruhezeit, auch über Mitternacht', () => {
+  const um = (h, m) => new Date(2026, 10, 28, h, m);
+  assert.ok(L.inRuhezeit(um(23, 30), '22:00', '07:00'));
+  assert.ok(L.inRuhezeit(um(6, 59), '22:00', '07:00'));
+  assert.ok(!L.inRuhezeit(um(7, 0), '22:00', '07:00'));
+  assert.ok(!L.inRuhezeit(um(12, 0), '22:00', '07:00'));
+  assert.ok(L.inRuhezeit(um(13, 0), '12:30', '14:00'));
+  assert.ok(!L.inRuhezeit(um(13, 0), '12:30', '12:30'));
+  assert.ok(!L.inRuhezeit(um(13, 0), '25:00', '07:00'));
+  assert.ok(L.zeitErlaubt('07:05') && !L.zeitErlaubt('7:05') && !L.zeitErlaubt('24:00'));
+  const vor = kurz('gruen', [['a', 'laeuft']]);
+  const jetzt = kurz('gelb', [['a', 'wartet']]);
+  assert.equal(L.hinweise(vor, jetzt, alles, false, false).length, 1);
+  assert.deepEqual(L.hinweise(vor, jetzt, alles, false, true), [], 'in der Ruhezeit schweigen Hinweise');
 });

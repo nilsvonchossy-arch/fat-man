@@ -48,6 +48,7 @@ test('Tray: zeigt die Kurzlage, setzt Symbol, Menü und Kürzel', async ({ page 
   await expect(page.locator('#sitzListe li').first()).toContainText('fm-probe');
   await expect(page.locator('#sitzListe li').first().locator('.pill')).toHaveText('wartet auf dich');
   await expect(page.locator('#oeffnen')).toBeVisible();
+  for (const id of ['#starten', '#beenden', '#rechte', '#neu']) await expect(page.locator(id), id).toBeHidden();
   await expect.poll(async () => (await log(page)).tray.length).toBeGreaterThan(0);
   const l = await log(page);
   const t = l.tray.at(-1);
@@ -134,4 +135,30 @@ test('Tray: Einstellungen, ungültiger Ordner wird abgelehnt', async ({ page }) 
   await page.locator('#fertig').click();
   await expect(page.locator('#ordnerZeile')).toHaveText('Ordner C:\\dev\\fat-man');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Tray 1.1: Kontingente als Balken und Meldung unter „Letzte Meldungen“', async ({ page }) => {
+  const mitKonten = (a: { code: number; stdout: string }, fuenf: number) => ({ code: 0, stdout: JSON.stringify({ ...JSON.parse(a.stdout), konten: [{ id: 'konto2', kurz: 'K2', fuenf, woche: 61 }] }) });
+  await oeffne(page, mitKonten(GRUEN, 80));
+  await expect(page.locator('#kontListe li')).toHaveCount(1);
+  await expect(page.locator('#kontListe li')).toContainText('80 % im 5-h-Fenster, Woche 61 %');
+  await expect(page.locator('#meldBlock')).toBeHidden();
+  await setzeAntwort(page, mitKonten(GELB, 92));
+  await page.clock.runFor(10_500);
+  await expect.poll(async () => (await log(page)).hinweise.length).toBe(2);
+  await expect(page.locator('#meldListe li')).toHaveCount(2);
+  await expect(page.locator('#meldListe')).toContainText('K2 hat 92 % im 5-h-Fenster erreicht');
+  await expect(page.locator('#kontListe .balken')).toHaveAttribute('data-stufe', 'voll');
+});
+
+test('Tray 1.1: Ruhezeit lässt das Symbol weiterlaufen, Hinweise schweigen', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('fm-tray', JSON.stringify({ ruheAn: true, ruheVon: '00:00', ruheBis: '23:59' })); });
+  await oeffne(page, GRUEN);
+  await setzeAntwort(page, GELB);
+  await page.clock.runFor(10_500);
+  await expect(page.locator('#titel')).toHaveText('Eine Sitzung wartet auf dich.');
+  expect((await log(page)).hinweise).toEqual([]);
+  await page.locator('#zuEinst').click();
+  await expect(page.locator('#ruhe')).toBeChecked();
+  await expect(page.locator('#ruheVon')).toHaveValue('00:00');
 });

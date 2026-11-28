@@ -116,7 +116,7 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
       ) : brett.fehler && !b ? (
         <section className="panel leer"><p>Der Leitstand-Server antwortet gerade nicht. Das Brett lädt von selbst neu.</p><button className="btn" onClick={brett.neu}>Jetzt neu laden</button></section>
       ) : !b ? (
-        <div className="brett" aria-busy="true">{SPALTEN.map((s) => <section key={s.id} className="spalte"><h2>{s.name}</h2><div className="skelett" /><div className="skelett" /></section>)}</div>
+        <div className="brett" aria-busy="true">{SPALTEN.map((s) => <section key={s.id} className="spalte"><div className="spalte-kopf"><h2>{s.name}</h2></div><div className="skelett" /><div className="skelett" /></section>)}</div>
       ) : b.auftraege.length === 0 ? (
         <section className="panel leer">
           <p>Für {projekt} steht noch kein Auftrag im Register. Der Taskmanager trägt jeden Auftrag ein, bevor er ihn vergibt. Dann erscheint er hier in „Offen“.</p>
@@ -129,7 +129,7 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
               const in_ = b.auftraege.filter((a) => a.spalte === s.id);
               return (
                 <section key={s.id} className="spalte" data-spalte={s.id} aria-labelledby={`sp-${s.id}`}>
-                  <h2 id={`sp-${s.id}`}>{s.name}<span className="count">{in_.length}</span></h2>
+                  <div className="spalte-kopf"><h2 id={`sp-${s.id}`}>{s.name}</h2><span className="count" aria-label={`${in_.length} Aufträge`}>{in_.length}</span></div>
                   {in_.length ? <ul>{in_.map((a) => <Zettel key={a.id} a={a} projekt={projekt} aktiv={a.id === auswahl} />)}</ul> : <p className="spalte-leer">{s.leer}</p>}
                 </section>
               );
