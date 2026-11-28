@@ -22,3 +22,4 @@ Jeder erkannte Kandidat bekommt sofort eine eigene Datei `R-nnn-<stichwort>.md` 
 | R-016 | Ganzer Agentenprozess im Käfig (Gemini): kein eigenes Netz, nur Netz-Liste per Proxy, andere Konten versteckt | gemini-rolle.sh, Schutz | Gemini-Einbau 2026-11-19 (Nils: Variante B) | Kandidat (umgesetzt, Käfig-Test grün) |
 | R-017 | Keine Pipe in Prüfketten (`\| tail` verschluckt den Fehlercode) | alle, Prüfwerkzeuge | Leitstand-Prüfung 2026-11-19 | Kandidat |
 | R-018 | Erst Kontoberechtigung mit echtem Konto prüfen, dann einbauen; Anmeldefehler mit Grund zeigen | Integrator, Anmelde-Starter | Gemini-Anmeldung 2026-11-19 (IneligibleTierError, stiller Rücksprung) | Kandidat (Grundanzeige umgesetzt) |
+| R-019 | Gemeinsamen Zustand nie beim Laden schreiben, nur nach Handlung, je Umgebung getrennt | Leitstand, Tray, Artefakte | Tray-Probe T0 2026-11-28 (Probe-Ergebnis überschrieben) | Kandidat (in `tray/probe.html` umgesetzt) |

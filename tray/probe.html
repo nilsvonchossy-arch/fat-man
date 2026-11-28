@@ -1,0 +1,214 @@
+<title>Fat Man Tray-Probe</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar", "notifications", "shortcuts"]}</script>
+<style>
+/* Layout: eine schmale Prüfliste wie ein Abnahmeprotokoll, Zustand je Zeile als Ampelpunkt (Fat-Man-Linie „Plantafel“). */
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --board: #f3f4f6; --surface: #ffffff; --surface-2: #f0f1f4; --line: #dcdfe5;
+  --text: #171a21; --text-2: #464e5e; --text-3: #636b7b;
+  --ink: #171a21; --on-ink: #ffffff; --focus: #2f6fde;
+  --ok: #1d8a4c; --ok-soft: #e3f4ea; --wait: #b87700; --wait-soft: #fdf1d8;
+  --stop: #c43030; --stop-soft: #fbe4e4; --idle: #8b93a1; --idle-soft: #eceef2;
+  --info: #2f6fde; --info-soft: #e6eefc;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --board: #111419; --surface: #181c23; --surface-2: #1f242d; --line: #2a303b;
+  --text: #eef0f4; --text-2: #b6bdcb; --text-3: #9098aa;
+  --ink: #eef0f4; --on-ink: #14171d; --focus: #7fb0ff;
+  --ok: #4fd486; --ok-soft: rgba(79,212,134,.12); --wait: #ffc043; --wait-soft: rgba(255,192,67,.12);
+  --stop: #ff7b7b; --stop-soft: rgba(255,123,123,.12); --idle: #7d8597; --idle-soft: rgba(125,133,151,.14);
+  --info: #7fb0ff; --info-soft: rgba(127,176,255,.12); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --board: #111419; --surface: #181c23; --surface-2: #1f242d; --line: #2a303b;
+  --text: #eef0f4; --text-2: #b6bdcb; --text-3: #9098aa;
+  --ink: #eef0f4; --on-ink: #14171d; --focus: #7fb0ff;
+  --ok: #4fd486; --ok-soft: rgba(79,212,134,.12); --wait: #ffc043; --wait-soft: rgba(255,192,67,.12);
+  --stop: #ff7b7b; --stop-soft: rgba(255,123,123,.12); --idle: #7d8597; --idle-soft: rgba(125,133,151,.14);
+  --info: #7fb0ff; --info-soft: rgba(127,176,255,.12); color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--board); color: var(--text); font: 15px/1.5 var(--font); }
+.wrap { max-width: 720px; margin: 0 auto; padding-block: 28px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 20px; }
+header { display: flex; gap: 14px; align-items: center; }
+.marke { width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--ink); display: grid; place-items: center; }
+.marke span { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 30%, transparent); }
+h1 { font: 600 22px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+.unter { margin: 2px 0 0; color: var(--text-2); }
+.lage { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.lage p { margin: 0; flex: 1 1 260px; min-width: 0; }
+button { font: 600 14px/1 var(--font); border-radius: 8px; padding: 10px 14px; min-height: 40px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+button.haupt { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+ol { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); }
+li:first-child { border-top: 0; }
+.punkt { width: 12px; height: 12px; border-radius: 50%; background: var(--idle); }
+.name { font-weight: 600; }
+.was { color: var(--text-3); font-size: 13px; grid-column: 2; }
+.detail { grid-column: 2 / 4; font: 12.5px/1.45 var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail:empty { display: none; }
+.pille { font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 3px 9px; border-radius: 99px; background: var(--idle-soft); color: var(--text-2); justify-self: end; }
+li[data-s="ok"] .punkt { background: var(--ok); } li[data-s="ok"] .pille { background: var(--ok-soft); color: var(--ok); }
+li[data-s="laeuft"] .punkt, li[data-s="wartet"] .punkt { background: var(--wait); } li[data-s="laeuft"] .pille, li[data-s="wartet"] .pille { background: var(--wait-soft); color: var(--wait); }
+li[data-s="fehlt"] .punkt { background: var(--stop); } li[data-s="fehlt"] .pille { background: var(--stop-soft); color: var(--stop); }
+li[data-s="info"] .punkt { background: var(--info); } li[data-s="info"] .pille { background: var(--info-soft); color: var(--info); }
+.zeile-knopf { grid-column: 3; grid-row: 1 / 3; }
+footer { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: var(--text-2); font-size: 13px; }
+footer p { margin: 0; flex: 1 1 260px; }
+@media (max-width: 480px) { li { grid-template-columns: 14px minmax(0, 1fr); } .zeile-knopf { grid-column: 2; grid-row: auto; justify-self: start; } .pille { justify-self: start; grid-column: 2; } }
+@media (prefers-reduced-motion: no-preference) { .punkt { transition: background-color .25s ease; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="marke" aria-hidden="true"><span></span></div>
+    <div>
+      <h1>Fat Man · Tray-Probe T0</h1>
+      <p class="unter">Prüft, ob der Tray-Starter auf diesem PC so funktioniert wie geplant (AP9, F8 Variante A).</p>
+    </div>
+  </header>
+
+  <section class="lage" aria-live="polite">
+    <p id="lageText">Prüfe, wo diese Seite läuft …</p>
+    <button id="installieren" class="haupt" hidden>Als App installieren</button>
+    <button id="alle" class="haupt" hidden>Alle prüfen</button>
+  </section>
+
+  <ol id="liste" aria-label="Prüfungen"></ol>
+
+  <footer>
+    <p id="speicherText">Ergebnisse werden nach jeder Prüfung gespeichert, damit Claude sie lesen kann.</p>
+    <button id="kopieren">Ergebnis kopieren</button>
+  </footer>
+</div>
+
+<script>
+const LEITSTAND = 'http://127.0.0.1:4747/api/lage';
+const FARBEN = { gruen: '#1d8a4c', gelb: '#f2a20c', rot: '#d23a3a', grau: '#9aa1ae' };
+const PRUEFUNGEN = [
+  { id: 'tray', name: 'Symbol im Infobereich', was: 'Recht „Menüleiste“. Das Symbol wechselt einmal durch alle Ampelfarben.' },
+  { id: 'hinweis', name: 'Windows-Hinweis', was: 'Recht „Benachrichtigungen“. Unten rechts erscheint ein Hinweis.' },
+  { id: 'curl', name: 'Leitstand lesen (curl.exe)', was: 'Recht „Vollzugriff“. Liest die Lage vom Leitstand auf 127.0.0.1:4747.' },
+  { id: 'wsl', name: 'Ubuntu erreichbar (wsl.exe)', was: 'Recht „Vollzugriff“. Startet nichts, prüft nur, ob Ubuntu antwortet.' },
+  { id: 'fetch', name: 'Direkter Abruf ohne Vollzugriff', was: 'Nur zur Information: Kommt die App ohne curl.exe an den Leitstand?' },
+  { id: 'kuerzel', name: 'Tastenkürzel Alt+Shift+F', was: 'Recht „Tastenkürzel“. Danach einmal Alt+Shift+F drücken.' },
+];
+const PILLEN = { offen: 'offen', laeuft: 'läuft …', wartet: 'drück Alt+Shift+F', ok: 'geht', fehlt: 'geht nicht', info: 'Info' };
+const ergebnis = { zeit: null, umgebung: null, rechte: null, pruefungen: {} };
+let desktop = null, db = null;
+
+const $ = (id) => document.getElementById(id);
+function zeile(p) {
+  const li = document.createElement('li'); li.id = 'p-' + p.id; li.dataset.s = 'offen';
+  li.innerHTML = '<span class="punkt" aria-hidden="true"></span><span class="name"></span><span class="pille"></span><span class="was"></span><button class="zeile-knopf" type="button">Prüfen</button><span class="detail"></span>';
+  li.querySelector('.name').textContent = p.name;
+  li.querySelector('.was').textContent = p.was;
+  li.querySelector('.pille').textContent = PILLEN.offen;
+  li.querySelector('button').addEventListener('click', () => pruefe(p.id));
+  return li;
+}
+PRUEFUNGEN.forEach((p) => $('liste').append(zeile(p)));
+
+function setze(id, s, detail) {
+  const li = $('p-' + id); li.dataset.s = s;
+  li.querySelector('.pille').textContent = PILLEN[s];
+  li.querySelector('.detail').textContent = detail || '';
+  ergebnis.pruefungen[id] = { status: s, detail: detail || '' };
+  if (s !== 'laeuft') speichere();
+}
+function knoepfe(an) { document.querySelectorAll('.zeile-knopf, #alle').forEach((b) => { b.disabled = !an; }); }
+
+function icon(farbe) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#14171d'; g.beginPath(); g.roundRect(4, 4, 56, 56, 16); g.fill();
+  g.fillStyle = farbe; g.beginPath(); g.arc(32, 32, 15, 0, Math.PI * 2); g.fill();
+  return c.toDataURL('image/png');
+}
+const warte = (ms) => new Promise((r) => setTimeout(r, ms));
+const fehlerText = (e) => String(e && e.message || e).slice(0, 300);
+
+async function pruefe(id) {
+  setze(id, 'laeuft');
+  try {
+    if (id === 'tray') {
+      for (const f of ['grau', 'gruen', 'gelb', 'rot', 'gruen']) {
+        await desktop.tray.set({ icon: icon(FARBEN[f]), iconIsTemplate: false, toolTip: 'Probe: Ampel ' + f,
+          menu: [{ label: 'Fat Man Probe', enabled: false }, { type: 'separator' },
+                 { label: 'Leitstand öffnen', href: 'http://localhost:4747' },
+                 { label: 'Probe-Fenster zeigen', click: () => desktop.window.show() }] });
+        await warte(900);
+      }
+      setze(id, 'ok', 'Symbol gesetzt, Farben gewechselt, Menü mit „Leitstand öffnen“.');
+    } else if (id === 'hinweis') {
+      await desktop.notification.show({ body: 'Fat Man Probe: So sieht ein Hinweis aus, wenn ein Team auf dich wartet.' });
+      setze(id, 'ok', 'Hinweis abgeschickt. Siehst du ihn unten rechts?');
+    } else if (id === 'curl') {
+      const r = await desktop.childProcess.exec('curl.exe -s --max-time 3 ' + LEITSTAND, { timeout: 8000 });
+      if (r.code !== 0) throw new Error('curl.exe Exitcode ' + r.code + (r.stderr ? ': ' + r.stderr.trim() : '') + ' (läuft der Leitstand?)');
+      const lage = JSON.parse(r.stdout);
+      setze(id, 'ok', 'Antwort erhalten: herdr ' + (lage.herdr ? 'erreichbar' : 'aus') + ', ' + lage.sitzungen.length + ' Sitzung(en), ' + lage.konten.length + ' Konten.');
+    } else if (id === 'wsl') {
+      const r = await desktop.childProcess.exec('wsl.exe -d Ubuntu --exec /bin/true', { timeout: 20000 });
+      if (r.code !== 0) throw new Error('wsl.exe Exitcode ' + r.code);
+      setze(id, 'ok', 'Ubuntu antwortet (Exitcode 0).');
+    } else if (id === 'fetch') {
+      try {
+        const r = await fetch(LEITSTAND, { cache: 'no-store' });
+        setze(id, 'info', 'Antwort HTTP ' + r.status + (r.status === 403 ? ' (Leitstand lehnt fremde Herkunft ab, wie gewollt)' : ''));
+      } catch (e) { setze(id, 'info', 'Blockiert: ' + fehlerText(e) + ' (erwartet; darum curl.exe)'); }
+    } else if (id === 'kuerzel') {
+      const ok = await desktop.globalShortcut.register('Alt+Shift+F', () => { setze('kuerzel', 'ok', 'Alt+Shift+F wurde gedrückt und erkannt.'); desktop.globalShortcut.unregister('Alt+Shift+F'); });
+      if (!ok) throw new Error('Kürzel ist schon belegt.');
+      setze(id, 'wartet', 'Registriert. Drück jetzt Alt+Shift+F (auch wenn ein anderes Fenster vorne ist).');
+    }
+  } catch (e) { setze(id, 'fehlt', fehlerText(e)); }
+  if (desktop && desktop.permissions) { try { ergebnis.rechte = await desktop.permissions.state(); speichere(); } catch (e) {} }
+}
+
+async function speichere() {
+  ergebnis.zeit = new Date().toISOString();
+  // Nur das installierte App-Fenster speichert, und nur nach einer Prüfung (R-019): die Seite in der Claude-App überschreibt sonst die Werte.
+  if (!db || ergebnis.umgebung !== 'installierte App') return;
+  try { await db.doc('probe/app').set(JSON.parse(JSON.stringify(ergebnis))); $('speicherText').textContent = 'Gespeichert ' + new Date().toLocaleTimeString('de-DE') + '. Claude kann die Ergebnisse jetzt lesen.'; }
+  catch (e) { $('speicherText').textContent = 'Speichern ging nicht (' + fehlerText(e) + '). Nutze „Ergebnis kopieren“.'; }
+}
+
+$('kopieren').addEventListener('click', async () => {
+  const text = JSON.stringify(ergebnis, null, 2);
+  try { await navigator.clipboard.writeText(text); $('speicherText').textContent = 'Kopiert. Füge es im Chat ein.'; }
+  catch (e) { $('speicherText').textContent = text; }
+});
+$('alle').addEventListener('click', async () => { knoepfe(false); for (const p of PRUEFUNGEN) { await pruefe(p.id); } knoepfe(true); });
+
+knoepfe(false);
+(async () => {
+  try { db = await window.claude?.use('db'); } catch (e) { db = null; }
+  try { desktop = await window.claude?.use('desktop'); } catch (e) { desktop = null; }
+  if (desktop && desktop.childProcess) {
+    ergebnis.umgebung = 'installierte App';
+    $('lageText').textContent = 'Läuft als installierte App. Klick „Alle prüfen“ und bestätige die Rechte, wenn Windows bzw. Claude fragt.';
+    $('alle').hidden = false; knoepfe(true);
+  } else if (desktop && desktop.install) {
+    const s = await desktop.install.state().catch(() => 'unavailable');
+    ergebnis.umgebung = 'Seite, Installation: ' + s;
+    if (s === 'available') { $('lageText').textContent = 'Diese Probe funktioniert nur als installierte App. Installiere sie hier, sie öffnet sich danach in einem eigenen Fenster.'; $('installieren').hidden = false; }
+    else if (s === 'installed') { $('lageText').textContent = 'Die App ist installiert. Öffne „Fat Man Tray-Probe“ aus dem Startmenü und prüfe dort.'; }
+    else { $('lageText').textContent = 'Hier lässt sich die Probe nicht installieren. Öffne sie in der Claude-Desktop-App.'; }
+  } else {
+    ergebnis.umgebung = 'ohne desktop';
+    $('lageText').textContent = 'Diese Probe funktioniert nur in der Claude-Desktop-App als installierte App.';
+  }
+})();
+$('installieren').addEventListener('click', async () => {
+  const r = await desktop.install.request().catch(() => 'failed');
+  $('lageText').textContent = r === 'installed' ? 'Installiert. Öffne „Fat Man Tray-Probe“ aus dem Startmenü.' : 'Installation: ' + r + '.';
+});
+</script>
