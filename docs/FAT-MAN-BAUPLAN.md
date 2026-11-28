@@ -45,6 +45,7 @@ Grundsätze:
 | **AP6 Sicherer Freigabe-Kanal** | Gerät koppeln mit Einmalcode aus Nils' eigenem Fenster. Freigaben signiert (HMAC) unter `~/.local/state/fat-man/freigaben/`, dort kann keine Rolle schreiben. Die Brücke stellt sie mit Kennung `[Antwort von Nils · Leitstand · F-…]` zu, die Rolle prüft die Signaturdatei. | Probe: Gefälschte Freigabe aus dem Steuerordner wird abgelehnt, echte angenommen. Kein Geheimnis in Oberfläche oder Protokoll. | AP5-U3 |
 | **AP7 Tests** | `unittest` für Brücke, Verbrauch und Team mit Schein-herdr-Server. Prüfskript für die Startparameter (`-NurAnzeigen`). Playwright für den Leitstand. Gesamtprobe als Skript. | CI-ähnlicher Lauf `werkzeuge/pruefe-alles` grün. | laufend |
 | **AP8 Doku & Abschluss** | Kurzanleitung für Nils (bebildert, 1 Seite je Ablauf). Abschlussprobe an einem echten kleinen Projekt. | Nils startet ein Team allein nach Anleitung. Abschlussprobe-Nachweis. | alle |
+| **AP9 Tray-Starter** (F8, Abschnitt 7) | Kleine Claude-Desktop-App im Infobereich: Ampel als Symbol, Windows-Hinweis „wartet auf dich“, Leitstand öffnen/starten/beenden. Nur Anzeige, nie Freigaben. | Probe T0 belegt (`evidence/FM-02-tray-probe.md`), Ampel im Tray = Ampel im Leitstand, Hinweis ≤ 15 s, Leitstand-Tests unverändert grün, **Sichtabnahme Nils** | Freigabe F8, AP5-U1 |
 
 ## 3. Leitstand – Form und Etappen
 
@@ -98,3 +99,78 @@ AP0 → AP1 → AP2 → (AP5-U1 parallel ab Bauplan-Freigabe) → AP3/AP4 → U2
 - B.9-Entwurf „Plantafel“ (Startseite + Assistent, hell/dunkel) von Nils abgenommen; Paketliste freigegeben (react, react-dom, vite, @vitejs/plugin-react, typescript, @types/*, vitest, @playwright/test 1.65.1).
 - **U1 Teamübersicht** und **Assistent „Neue Sitzung“** gebaut (`leitstand/`, Start `werkzeuge\leitstand.cmd`). Abnahmekriterien je Etappe (B.9): Fotos Laptop/iPad hell/dunkel (`leitstand/fotos/u1`), Tests grün (19 Unit, 9 Browser), Sichtabnahme Nils.
 - Reihenfolge danach (B.9): U2 Auftragsbrett & Kontingente mit Verlauf → U3 Fragen an Nils mit AP6 → U4 Code & Prüfung → U5 Steuerung (Pause/Stopp) & Protokolle, dazu Tour und Glossar mit Bildern.
+
+## 7. Tray-Starter (AP9) – freigegeben 2026-11-28 (F8, Variante A)
+
+### Kurzfassung (für Nils)
+1. **Was:** Ein kleines **Fat-Man-Symbol unten rechts neben der Uhr**. Seine Farbe ist die Ampel aus dem Leitstand (grün läuft · gelb wartet auf dich · rot steht · grau kein Team).
+2. **Was es kann:** Windows meldet sich, sobald ein Team auf dich wartet. Ein Klick öffnet den Leitstand. Den Leitstand startest und beendest du auch vom Symbol aus, das kleine Fenster von `leitstand.cmd` fällt weg.
+3. **Was es nie kann:** Fragen beantworten oder etwas freigeben. Das bleibt im Leitstand bzw. in deinem Fenster (AP6, Grundregel „nur Nils gibt frei“).
+4. **Womit:** als Claude-Desktop-App (Artefakt mit Fähigkeit `desktop`, Beta seit 24.11.2026). Keine neue Installation, kein Fremdpaket.
+5. **Deine Entscheidung:** F8 freigeben (unten), dazu die Rechte der App. Danach zuerst eine kurze Probe (T0) und ein Entwurf als Bild.
+
+### 7.1 Warum Tray statt Desktop-App für alles (Abgrenzung zu F4)
+- Der Leitstand bleibt die **eine** Oberfläche (Web-App, iPad-tauglich, nur `127.0.0.1`). Der Tray-Starter ist nur ein Zubringer: Er zeigt den Zustand und öffnet den Leitstand.
+- Keine doppelte Oberfläche, keine doppelte Logik: Die Ampel rechnet weiter **nur** `shared/logik.ts` (`ampel()`), der Tray zeigt sie an.
+
+### 7.2 Aufbau
+```
+ Tray-App (Claude-Desktop-App, Windows)
+   │ alle 10 s:  curl.exe -s http://127.0.0.1:4747/api/kurz      (nur lesen, ohne Origin-Kopf)
+   │ Start:      wsl.exe -d Ubuntu --cd <fat-man>/leitstand -- bash -lc "…node server/main.ts"   (versteckt)
+   │ Öffnen:     Menüpunkt mit Link http://localhost:4747 (Standardbrowser bzw. Edge-App)
+   ▼
+ Leitstand-Server (Ubuntu, unverändert nur 127.0.0.1, Origin-Prüfung bleibt)
+   └ neu: GET /api/kurz → { zeit, farbe, titel, text, wartet: [projekt…], steht: [projekt…], sitzungen: [{projekt, zustand}] }
+```
+- **Warum `curl.exe` statt `fetch`:** Der Leitstand lehnt fremde Herkunft ab (`main.ts`, Origin-Prüfung). Ein `fetch` aus der App käme von claude.ai und würde abgewiesen. Dafür CORS zu öffnen, würde den Schutz des Leitstands schwächen. `curl.exe` (in Windows enthalten) schickt keinen Origin-Kopf, der Schutz bleibt unverändert.
+- **Pfad zu Fat Man:** einstellbar in der App, Vorgabe `C:\dev\fat-man`, beim Start geprüft (`leitstand\server\main.ts` vorhanden).
+- **Quelle:** `tray/index.html` im Repo ist die einzige Quelle. Veröffentlicht wird von dort als privates Artefakt, Laufzeitversion gepinnt.
+
+### 7.3 Funktionen (MVP)
+| Teil | Verhalten |
+|---|---|
+| Symbol | Farbiger Punkt mit Fat-Man-Zeichen, 4 Zustände + „Leitstand aus“ (Umriss). Tooltip = Ampel-Titel (≤ 100 Zeichen). |
+| Hinweis | Nur bei **Wechsel**: neue wartende Sitzung („csv-tool wartet auf dich“), Sitzung steht. Gleicher Zustand → kein neuer Hinweis. Abschaltbar. |
+| Menü | Ampel-Satz · Sitzungen (Projekt · Zustand) · Leitstand öffnen · Neue Sitzung … · Leitstand starten/beenden · Einstellungen. Windows ergänzt selbst „App anzeigen, Berechtigungen, Beenden“. |
+| Fenster | Klein (ca. 360 × 480): Ampel, Sitzungsliste, Knöpfe, Einstellungen (Pfad, Hinweise an/aus, Kürzel). Schließen = in den Tray. Stil „Plantafel“, hell/dunkel, Deutsch. |
+| Kürzel | optional **Alt+Shift+F** öffnet den Leitstand. |
+
+### 7.4 Rechte der App und Schutz
+| Recht | Wofür | Ohne dieses Recht |
+|---|---|---|
+| `menu-bar` | Symbol im Infobereich | kein Tray (App sinnlos) |
+| `notifications` | Hinweis „wartet auf dich“ | nur Farbe, kein Hinweis |
+| `full-access` | `curl.exe` (Lage lesen), `wsl.exe` (Leitstand starten), Pfad prüfen | **nichts lesbar**; siehe Variante B |
+| `shortcuts` (optional) | Alt+Shift+F | nur Menü |
+
+Selbstbeschränkung (im Code, mit Test und Prüfung durch den Reviewer):
+- Es laufen **nur zwei Befehle**: `curl.exe` gegen `http://127.0.0.1:4747/api/kurz` und `wsl.exe` mit festen Argumenten. Kein freier Befehl, kein Terminal, keine Dateien schreiben oder löschen, keine Anmeldedaten lesen.
+- Keine Fragen beantworten, keine Freigaben, keine Teamstarts (die macht der Leitstand mit seiner Sicherheitsabfrage).
+- Kein `sample` (kein Claude-Kontingent), keine Konnektoren.
+- Das Artefakt bleibt **privat**, nur Nils/Claude schreiben daran (sonst verweigert Claude Desktop `full-access` ohnehin). Jede neue Version fragt die Rechte neu ab.
+
+**Variante B (falls `full-access` nicht gewollt):** Der Leitstand erlaubt für genau `GET /api/kurz` zusätzlich die Herkunft der App (CORS, nur lesen). Dann zeigt der Tray Farbe und Hinweise ohne `full-access`, kann den Leitstand aber nicht starten. Ob ein `fetch` aus der App `127.0.0.1` überhaupt erreicht, klärt T0.
+
+### 7.5 Etappen
+| Etappe | Inhalt | Abnahme |
+|---|---|---|
+| **T0 Probe** | Minimale App: Tray-Symbol, ein Hinweis, `curl.exe` gegen den Demo-Leitstand, Test, ob `fetch` auf `127.0.0.1` geht. | `evidence/FM-02-tray-probe.md`. Entscheidung A (`full-access`) oder B. |
+| **T1 Schnittstelle** | `GET /api/kurz` im Server aus `ampel()`, Unit-Test, E2E-Test (Herkunftsschutz unverändert). | Tests grün (bisher 28 Unit, 9 Browser + neue). |
+| **T2 Entwurf** | Symbol in allen Zuständen, Menü, kleines Fenster hell/dunkel als Bilder (Skills `impeccable`, `apple-design`). | **Sichtabnahme Nils** vor dem Bauen. |
+| **T3 Bau** | `tray/index.html` nach Entwurf, Zustandsvergleich für Hinweise als reine Funktion mit Unit-Tests, Seite im Browser mit nachgebautem `desktop`-Objekt (Playwright). | Tray = Leitstand-Ampel ≤ 15 s (Demo-Daten), Hinweis nur bei Wechsel, Start/Stopp ohne Doppelstart, nur die zwei Befehle. |
+| **T4 Abschluss** | Kurzanleitung (1 Seite, bebildert), `pruefe-alles` um Tray-Tests ergänzt. | Nils installiert und nutzt den Tray nach Anleitung allein. |
+
+Aufwand geschätzt: T0 1 h · T1 1 h · T2 1–2 h · T3 3–4 h · T4 1 h.
+
+### 7.6 Risiken
+| Risiko | Folge | Gegenmaßnahme |
+|---|---|---|
+| `desktop` ist Beta, die Schnittstelle ändert sich | Tray bricht | Laufzeitversion gepinnt, `leitstand.cmd` bleibt der Weg ohne Tray |
+| App öffnet nur online und mit Claude-Anmeldung | Tray fehlt offline | Leitstand und Teams laufen unabhängig weiter |
+| `full-access` ist ein mächtiges Recht | Missbrauch bei fremdem Code | privat, nur zwei feste Befehle, Reviewer-Prüfung, Neuabfrage je Version, sonst Variante B |
+| Tray-App beendet sich → vom Tray gestarteter Leitstand endet mit | Leitstand weg | Hinweis im Menü; Teams in herdr laufen weiter; Start auch per `leitstand.cmd` |
+| Autostart mit Windows bietet die Schnittstelle nicht | Tray muss man einmal starten | Startmenü-Eintrag; später prüfen |
+
+### 7.7 Entscheidung F8 (freigegeben: Variante A, Nils 2026-11-28)
+**F8 Tray-Starter als Claude-Desktop-App** (Vorschlag Claude, 2026-11-28): Ergänzung zu F4, kein Ersatz. Nur Anzeige und Start/Stopp des Leitstands, nie Freigaben. Variante A mit `full-access` (zwei feste Befehle), Variante B ohne. Zuerst T0. Eingetragen in `entscheidungen.md`.
