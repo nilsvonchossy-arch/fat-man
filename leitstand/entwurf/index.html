@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fat Man Leitstand</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "SF Pro Text", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "SF Pro Display", sans-serif;
+
+  /* Rollenfarben (aus werkzeuge/wezterm/team.lua), in beiden Themen gleich, Schrift darauf immer dunkel */
+  --r-orch: #ffb385; --r-task: #bcaeff; --r-work: #72e0f0; --r-pruef: #ecd385;
+  --r-test: #92e8a0; --r-integ: #86beff; --r-impr: #ff8a95;
+  --on-role: #14171d;
+
+  --board: #f3f4f6;
+  --board-grid: rgba(24, 32, 48, 0.05);
+  --surface: #ffffff;
+  --surface-2: #f0f1f4;
+  --surface-3: #e6e8ec;
+  --rail: rgba(250, 251, 252, 0.82);
+  --line: #dcdfe5;
+  --line-strong: #c6cad3;
+  --text: #171a21;
+  --text-2: #464e5e;
+  --text-3: #636b7b;
+  --ink: #171a21;
+  --on-ink: #ffffff;
+  --focus: #2f6fde;
+
+  --ok: #1d8a4c; --ok-soft: #e3f4ea;
+  --wait: #f2a20c; --wait-ink: #7a4b00; --wait-soft: #fdf1d8;
+  --stop: #d23a3a; --stop-soft: #fbe4e4;
+  --idle: #9aa1ae;
+
+  --shadow-magnet: 0 1px 1.5px rgba(16, 20, 30, 0.16), 0 2px 6px -2px rgba(16, 20, 30, 0.18);
+  --shadow-panel: 0 1px 2px rgba(16, 20, 30, 0.05), 0 6px 20px -12px rgba(16, 20, 30, 0.18);
+  --shadow-pop: 0 4px 10px -2px rgba(16, 20, 30, 0.14), 0 16px 40px -16px rgba(16, 20, 30, 0.3);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: linear(0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%, 0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.9%, 1);
+  --radius: 10px;
+  --radius-s: 7px;
+}
+:root[data-theme="dark"] {
+  --board: #111419;
+  --board-grid: rgba(255, 255, 255, 0.035);
+  --surface: #181c23;
+  --surface-2: #1f242d;
+  --surface-3: #272d38;
+  --rail: rgba(20, 23, 29, 0.8);
+  --line: #2a303b;
+  --line-strong: #39404d;
+  --text: #eef0f4;
+  --text-2: #b6bdcb;
+  --text-3: #9098aa;
+  --ink: #eef0f4;
+  --on-ink: #14171d;
+  --focus: #7fb0ff;
+  --ok: #4fd486; --ok-soft: rgba(79, 212, 134, 0.12);
+  --wait: #ffc043; --wait-ink: #ffd27a; --wait-soft: rgba(255, 192, 67, 0.12);
+  --stop: #ff7b7b; --stop-soft: rgba(255, 123, 123, 0.12);
+  --idle: #6f7788;
+  --shadow-magnet: 0 1px 1.5px rgba(0, 0, 0, 0.5), 0 3px 8px -3px rgba(0, 0, 0, 0.6);
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -14px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 6px 14px -4px rgba(0, 0, 0, 0.5), 0 20px 48px -18px rgba(0, 0, 0, 0.8);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; font: 15px/1.5 var(--font); color: var(--text);
+  background-color: var(--board);
+  background-image: linear-gradient(var(--board-grid) 1px, transparent 1px), linear-gradient(90deg, var(--board-grid) 1px, transparent 1px);
+  background-size: 32px 32px; background-position: -1px -1px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 240ms ease, color 240ms ease;
+}
+::selection { background: color-mix(in srgb, var(--r-work) 55%, transparent); color: var(--text); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Kopfleiste ---------- */
+.rail {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 24px; height: 60px; padding: 0 28px;
+  background: var(--rail); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; font: 650 17px/1 var(--font-display); letter-spacing: -0.015em; color: var(--text); text-decoration: none; }
+.brand-mark { width: 28px; height: 28px; }
+.nav { display: flex; gap: 2px; }
+.nav a { padding: 8px 12px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-weight: 520; font-size: 14px; }
+.nav a:hover { background: var(--surface-2); color: var(--text); }
+.nav a[aria-current="page"] { color: var(--text); background: var(--surface-2); }
+.rail-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px;
+  border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
+  font-weight: 560; font-size: 14px; white-space: nowrap; text-decoration: none;
+  transition: transform 120ms var(--ease-out), background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.btn:hover { background: var(--surface-2); }
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: var(--ink); color: var(--on-ink); border-color: transparent; box-shadow: var(--shadow-magnet); }
+.btn-primary:hover { background: color-mix(in srgb, var(--ink) 88%, var(--board)); }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn-quiet:hover { background: var(--surface-2); color: var(--text); }
+.btn-icon { width: 40px; padding: 0; }
+.btn-big { min-height: 48px; padding: 0 22px; font-size: 15px; border-radius: 11px; }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+/* ---------- Seite ---------- */
+main { max-width: 1320px; margin: 0 auto; padding: 28px 28px 64px; }
+.demo-note { font-size: 12.5px; color: var(--text-3); margin: 0 0 14px; display: flex; align-items: center; gap: 6px; }
+
+/* Ampelband */
+.ampel {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 20px;
+  padding: 22px 24px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-panel);
+}
+.ampel-light { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.ampel-light span { width: 14px; height: 14px; border-radius: 50%; background: var(--surface-3); box-shadow: inset 0 1px 2px rgba(0,0,0,0.15); }
+.ampel-light span.on { box-shadow: inset 0 -2px 3px rgba(0,0,0,0.18), 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); }
+.ampel-light .g.on { background: var(--ok); color: var(--ok); }
+.ampel-light .y.on { background: var(--wait); color: var(--wait); }
+.ampel-light .r.on { background: var(--stop); color: var(--stop); }
+.ampel h1 { margin: 0; font: 620 23px/1.25 var(--font-display); letter-spacing: -0.018em; text-wrap: balance; }
+.ampel p { margin: 4px 0 0; color: var(--text-2); }
+
+/* Raster */
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 24px; margin-top: 24px; align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-panel); }
+.panel-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
+.panel-head h2 { margin: 0; font: 620 16px/1.3 var(--font-display); letter-spacing: -0.01em; }
+.panel-head .count { color: var(--text-3); font-size: 13px; }
+.panel-head .seg { margin-left: auto; }
+
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg button { border: 0; background: transparent; padding: 5px 11px; min-height: 30px; border-radius: 7px; font-size: 13px; font-weight: 540; color: var(--text-2); }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
+
+/* Tafelzeilen */
+.rows { list-style: none; margin: 0; padding: 0 8px 8px; }
+.row { border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row-main {
+  display: grid; grid-template-columns: 190px minmax(0, 1fr) 150px 28px; align-items: center; gap: 16px;
+  width: 100%; padding: 14px 12px; border: 0; background: transparent; text-align: left; border-radius: 10px;
+}
+.row-main:hover { background: var(--surface-2); }
+.proj b { display: block; font-weight: 620; font-size: 15px; letter-spacing: -0.005em; }
+.proj small { color: var(--text-3); font-size: 12.5px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.chev { color: var(--text-3); transition: transform 260ms var(--spring); }
+.row[open-state="true"] .chev { transform: rotate(90deg); }
+
+/* Magnetschild: das Signaturelement */
+.mag {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px 0 7px;
+  border-radius: 6px; background: var(--c); color: var(--on-role);
+  font-size: 11.5px; font-weight: 680; letter-spacing: 0.035em; text-transform: uppercase; white-space: nowrap;
+  box-shadow: var(--shadow-magnet), inset 0 1px 0 rgba(255,255,255,0.45), inset 0 -1px 0 rgba(0,0,0,0.08);
+}
+.mag .knopf { width: 8px; height: 8px; border-radius: 50%; background: rgba(20,23,29,0.28); box-shadow: inset 0 1px 1px rgba(0,0,0,0.25); }
+.mag[data-s="arbeitet"] .knopf { background: #0f6b39; box-shadow: 0 0 0 2px rgba(255,255,255,0.55); }
+.mag[data-s="fragt"] .knopf { background: #8a5200; box-shadow: 0 0 0 2px #fff; }
+.mag[data-s="fragt"]::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 9px; border: 2px solid var(--wait); pointer-events: none;
+}
+.mag .sub { font-weight: 560; letter-spacing: 0.01em; text-transform: none; opacity: 0.72; }
+.mag-lg { height: 34px; padding: 0 12px 0 10px; font-size: 12.5px; border-radius: 8px; }
+.mag-lg .knopf { width: 10px; height: 10px; }
+
+/* Fortschritt + Zustand */
+.prog { display: grid; gap: 6px; }
+.prog-bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.prog-bar i { display: block; height: 100%; border-radius: 3px; background: var(--text-2); transform-origin: left; }
+.prog small { font-size: 12.5px; color: var(--text-2); display: flex; justify-content: space-between; gap: 8px; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot.ok { background: var(--ok); }
+.dot.wait { background: var(--wait); }
+.dot.idle { background: var(--idle); }
+.dot.stop { background: var(--stop); }
+.dot.puls { position: relative; }
+.dot.puls::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: puls 2.2s var(--ease-out) infinite; }
+@keyframes puls { 0% { transform: scale(1); opacity: 0.55; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+.state.ok { color: var(--ok); }
+.state.wait { color: var(--wait-ink); }
+.state.idle { color: var(--text-3); }
+
+/* Lagebild je Rolle */
+.detail { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 320ms var(--ease-out); }
+.row[open-state="true"] .detail { grid-template-rows: 1fr; }
+.detail > div { overflow: hidden; }
+.lage { margin: 0 12px 14px 12px; padding: 6px 0 4px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+.lage h3 { margin: 6px 14px 4px; font-size: 12.5px; font-weight: 620; color: var(--text-2); }
+.lage ul { list-style: none; margin: 0; padding: 0; }
+.lage li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); }
+.lage li:first-child { border-top: 0; }
+.lage .mag { justify-self: start; }
+.lage .was { color: var(--text); font-size: 14px; }
+.lage .wer { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.row-actions { display: flex; gap: 8px; padding: 0 12px 16px; flex-wrap: wrap; }
+
+/* Seitenspalte */
+.side { display: grid; gap: 24px; }
+.ask { margin: 0 12px 12px; padding: 14px; border-radius: 11px; background: var(--wait-soft); border: 1px solid color-mix(in srgb, var(--wait) 45%, transparent); }
+.ask-top { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wait-ink); font-weight: 620; }
+.ask p { margin: 8px 0 12px; font-size: 14.5px; line-height: 1.45; }
+.ask .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ask .btns .btn { padding: 0 14px; }
+.empty-ok { margin: 0 20px 18px; color: var(--text-3); font-size: 14px; }
+
+.konten { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 0 12px 14px; }
+.konto { padding: 12px 10px; border-radius: 11px; display: grid; justify-items: center; text-align: center; gap: 6px; }
+.konto:hover { background: var(--surface-2); }
+.ring { width: 92px; height: 92px; }
+.ring circle { fill: none; stroke-linecap: round; }
+.ring .bg { stroke: var(--surface-3); }
+.konto b { font-size: 13.5px; font-weight: 620; }
+.konto small { display: block; font-size: 12px; color: var(--text-3); line-height: 1.35; }
+.ring-text { font: 650 17px/1 var(--font-display); fill: var(--text); letter-spacing: -0.02em; }
+.ring-sub { font-size: 9.5px; fill: var(--text-3); font-weight: 560; }
+.konto.aus .ring { opacity: 0.55; }
+.legend { display: flex; gap: 14px; justify-content: center; padding: 0 16px 16px; font-size: 12px; color: var(--text-3); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+
+/* Fachbegriffe */
+.term { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; text-decoration-color: var(--text-3); text-underline-offset: 3px; cursor: help; }
+.pop {
+  position: fixed; z-index: 50; max-width: 300px; padding: 12px 14px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop); font-size: 13.5px; line-height: 1.45; color: var(--text);
+  opacity: 0; transform: translateY(-4px) scale(0.98); transform-origin: top left; pointer-events: none;
+  transition: opacity 160ms ease, transform 220ms var(--ease-out);
+}
+.pop.show { opacity: 1; transform: none; pointer-events: auto; }
+.pop b { display: block; margin-bottom: 2px; }
+
+/* ---------- Assistent ---------- */
+.wiz { display: grid; grid-template-columns: 220px minmax(0, 1fr) 330px; gap: 24px; align-items: start; }
+.wiz-head { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.wiz-head h1 { margin: 0; font: 640 26px/1.2 var(--font-display); letter-spacing: -0.02em; }
+.wiz-head .btn { margin-left: auto; }
+.steps { list-style: none; margin: 0; padding: 8px; position: sticky; top: 84px; }
+.steps li button {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--text-2); font-size: 14px; font-weight: 540; text-align: left;
+}
+.steps li button:hover { background: var(--surface-2); color: var(--text); }
+.steps .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 650; border: 1.5px solid var(--line-strong); color: var(--text-3); flex: none; }
+.steps li[aria-current="step"] button { background: var(--surface-2); color: var(--text); }
+.steps li[aria-current="step"] .n { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.steps li.done .n { background: var(--surface-3); border-color: transparent; color: var(--text); }
+.stage { padding: 26px 28px 22px; min-height: 520px; display: flex; flex-direction: column; }
+.stage h2 { margin: 0; font: 640 21px/1.25 var(--font-display); letter-spacing: -0.016em; }
+.stage .lead { margin: 6px 0 22px; color: var(--text-2); max-width: 62ch; }
+.stage-body { flex: 1; animation: stepIn 320ms var(--ease-out); }
+@keyframes stepIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+.stage-foot { display: flex; align-items: center; gap: 10px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+.stage-foot .spacer { flex: 1; }
+.stage-foot small { color: var(--text-3); font-size: 13px; }
+
+.choices { display: grid; gap: 10px; }
+.choices.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choice {
+  position: relative; display: grid; gap: 6px; padding: 16px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface);
+  text-align: left; transition: border-color 160ms ease, background-color 160ms ease, transform 120ms var(--ease-out);
+}
+.choice:hover { border-color: var(--line-strong); }
+.choice:active { transform: scale(0.99); }
+.choice[aria-checked="true"] { border-color: var(--ink); background: var(--surface-2); }
+.choice[aria-checked="true"]::after {
+  content: ""; position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/12px no-repeat;
+}
+:root[data-theme="dark"] .choice[aria-checked="true"]::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2314171d' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E"); }
+.choice b { font-size: 15px; font-weight: 620; }
+.choice small { color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.choice .tags { margin-top: 6px; }
+.choice-row { display: flex; align-items: center; gap: 12px; }
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--surface-3); font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+.badge.ok { background: var(--ok-soft); color: var(--ok); }
+.subhead { margin: 22px 0 10px; font-size: 13px; font-weight: 620; color: var(--text-2); }
+.field { display: grid; gap: 6px; }
+.field label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.input { min-height: 42px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface); }
+.input:focus { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
+.newproj { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: end; padding: 16px; border-radius: 12px; border: 1.5px dashed var(--line-strong); }
+
+.rolelist { display: grid; gap: 8px; }
+.roleitem { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.roleitem p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.4; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 9px; overflow: hidden; }
+.stepper button { width: 40px; height: 40px; border: 0; background: var(--surface); display: grid; place-items: center; }
+.stepper button:hover { background: var(--surface-2); }
+.stepper button[disabled] { color: var(--text-3); opacity: 0.5; cursor: not-allowed; }
+.stepper output { min-width: 34px; text-align: center; font-weight: 650; }
+.switch { position: relative; width: 46px; height: 28px; border-radius: 14px; border: 0; background: var(--surface-3); transition: background-color 200ms ease; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 280ms var(--spring); }
+.switch[aria-checked="true"] { background: var(--ok); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+.pflicht { font-size: 12.5px; color: var(--text-3); padding-right: 6px; }
+
+.assign { display: grid; gap: 8px; }
+.assign-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.select { position: relative; }
+.select select { appearance: none; width: 100%; min-height: 42px; padding: 0 36px 0 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface); }
+.select::after { content: ""; position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; border-right: 1.75px solid var(--text-2); border-bottom: 1.75px solid var(--text-2); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.hint { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); margin-bottom: 14px; }
+.hint p { margin: 0; font-size: 14px; flex: 1; }
+.hint .btn { min-height: 34px; }
+.accounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.acc { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; display: grid; gap: 2px; }
+.acc b { font-weight: 620; display: flex; align-items: center; gap: 6px; }
+.acc small { color: var(--text-3); font-size: 12px; line-height: 1.35; }
+.acc.off { background: var(--surface-2); }
+.acc.off b { color: var(--text-2); }
+.acc a { color: var(--focus); font-weight: 600; text-decoration: none; }
+
+.limits { display: grid; gap: 14px; }
+.limit { padding: 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.limit-top { display: flex; align-items: baseline; gap: 12px; }
+.limit-top b { font-size: 15px; font-weight: 620; }
+.limit-top output { margin-left: auto; font: 650 22px/1 var(--font-display); letter-spacing: -0.02em; }
+.limit p { margin: 6px 0 14px; color: var(--text-2); font-size: 13.5px; }
+input[type="range"] { width: 100%; height: 28px; appearance: none; background: transparent; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--p), var(--surface-3) var(--p)); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: #fff; border: 1px solid var(--line-strong); box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
+.scale { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-3); }
+.opt { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.opt div { flex: 1; }
+.opt b { display: block; font-size: 14.5px; font-weight: 620; }
+.opt small { color: var(--text-2); font-size: 13px; }
+
+.sum { display: grid; gap: 10px; }
+.sum-row { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.sum-row:first-child { border-top: 0; }
+.sum-row dt { color: var(--text-2); font-weight: 560; }
+.sum-row dd { margin: 0; }
+
+/* Team-Tafel rechts */
+.tafel { position: sticky; top: 84px; padding: 18px 0 6px; }
+.tafel-board { margin: 0 14px 14px; padding: 14px; min-height: 160px; border-radius: 11px; border: 1px solid var(--line);
+  background-color: var(--board); background-image: linear-gradient(var(--board-grid) 1px, transparent 1px), linear-gradient(90deg, var(--board-grid) 1px, transparent 1px); background-size: 16px 16px; }
+.tafel-board .stack { display: grid; gap: 8px; }
+.tafel-board .mag { justify-self: start; }
+.mag.neu { animation: snap 420ms var(--spring); }
+@keyframes snap { from { opacity: 0; transform: translateY(-10px) scale(0.92); } to { opacity: 1; transform: none; } }
+.est { margin: 0 14px 14px; display: grid; gap: 10px; }
+.est-row { display: grid; gap: 6px; }
+.est-row .lbl { display: flex; justify-content: space-between; font-size: 13px; }
+.est-row .lbl b { font-weight: 620; }
+.est-row .lbl span { color: var(--text-2); }
+.est-bar { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.est-bar i { display: block; height: 100%; border-radius: 4px; transition: width 420ms var(--ease-out); }
+.est small { font-size: 12px; color: var(--text-3); line-height: 1.4; }
+.tafel h3 { margin: 0; font-size: 13px; font-weight: 620; color: var(--text-2); padding: 0 14px 8px; }
+
+/* ---------- Anpassung ---------- */
+@media (max-width: 1180px) {
+  .wiz { grid-template-columns: minmax(0, 1fr) 300px; }
+  .steps { position: static; display: flex; overflow-x: auto; grid-column: 1 / -1; padding: 6px; }
+  .steps li button { white-space: nowrap; }
+  .steps-panel { grid-column: 1 / -1; }
+}
+@media (max-width: 1024px) {
+  main { padding: 20px 20px 48px; }
+  .rail { padding: 0 20px; gap: 14px; }
+  .nav { display: none; }
+  .grid { grid-template-columns: 1fr; }
+  .side { grid-template-columns: 1fr 1fr; align-items: start; }
+  .row-main { grid-template-columns: 150px minmax(0, 1fr) 128px 24px; }
+  .wiz { grid-template-columns: 1fr; }
+  .tafel { position: static; }
+  .choices.three { grid-template-columns: 1fr; }
+  .accounts { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+  .side { grid-template-columns: 1fr; }
+  .row-main { grid-template-columns: 1fr 24px; }
+  .row-main .tags, .row-main .prog { grid-column: 1 / 2; }
+  .ampel { grid-template-columns: auto 1fr; }
+  .ampel .btn { grid-column: 1 / -1; }
+  .lage li { grid-template-columns: 1fr; gap: 4px; }
+  .roleitem, .assign-row { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
+  .dot.puls::after { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) { .rail { background: var(--surface); backdrop-filter: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.2-2.4 3.8M12 17.2v.1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M7.5 10l2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.4 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0012 3z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+</svg>
+
+<header class="rail">
+  <a class="brand" href="#start" aria-label="Fat Man – zur Übersicht">
+    <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="7" fill="var(--ink)"/>
+      <rect x="6" y="8" width="16" height="5" rx="1.6" fill="var(--r-orch)"/>
+      <rect x="6" y="15" width="10" height="5" rx="1.6" fill="var(--r-work)"/>
+      <circle cx="20" cy="17.5" r="2.4" fill="var(--r-test)"/>
+    </svg>
+    Fat Man
+  </a>
+  <nav class="nav" aria-label="Bereiche">
+    <a href="#start" data-nav="start">Übersicht</a>
+    <a href="#start" data-nav="x">Auftragsbrett</a>
+    <a href="#start" data-nav="x">Kontingente</a>
+    <a href="#start" data-nav="x">Protokolle</a>
+    <a href="#start" data-nav="x">Hilfe</a>
+  </nav>
+  <div class="rail-end">
+    <button class="btn btn-quiet btn-icon" id="theme" aria-label="Thema wechseln"><svg class="i"><use href="#i-moon"/></svg></button>
+    <a class="btn btn-primary" href="#neu/1" id="newbtn"><svg class="i"><use href="#i-plus"/></svg>Neue Sitzung</a>
+  </div>
+</header>
+
+<main id="app"></main>
+<div class="pop" id="pop" role="tooltip"></div>
+
+<script>
+/* ===== Texte und Beispieldaten (synthetisch, nur für den Entwurf) ===== */
+const ROLLEN = {
+  orchestrator: { name: 'Orchestrator', farbe: '--r-orch', erkl: 'Behält das große Ziel im Blick, plant die Etappen und trifft technische Grundentscheidungen. Gibt selbst keine Aufträge an Worker.' },
+  taskmanager:  { name: 'Taskmanager', farbe: '--r-task', erkl: 'Deine Anlaufstelle im Team. Verteilt die Aufträge an die Worker und führt das Auftragsbrett.' },
+  worker:       { name: 'Worker', farbe: '--r-work', erkl: 'Schreibt den Code. Jeder Worker arbeitet in seiner eigenen Arbeitskopie, damit sich niemand in die Quere kommt.' },
+  pruefer:      { name: 'Prüfer', farbe: '--r-pruef', erkl: 'Prüft jede Lieferung unabhängig, bevor sie zählt. Am besten bei einem anderen Anbieter als die Worker.' },
+  tester:       { name: 'Tester', farbe: '--r-test', erkl: 'Probiert das Ergebnis aus wie ein echter Nutzer, zum Beispiel im Browser.' },
+};
+const BEGRIFFE = {
+  kontingent: ['Kontingent', 'Wie viel du bei einem Anbieter nutzen darfst. Claude zählt ein 5-Stunden-Fenster und eine Woche; ist es voll, muss das Team warten.'],
+  fenster: ['5-h-Fenster', 'Claude-Nutzung zählt in Fenstern von fünf Stunden. Danach beginnt das Fenster neu.'],
+  stufe2: ['Stufe 2', 'Eine Entscheidung, die nur du treffen darfst, etwa eine Installation. Das Team fragt dich und wartet.'],
+  worktree: ['Arbeitskopie', 'Ein eigener Ordner mit dem Projekt für genau einen Worker. Fachwort: Worktree.'],
+  auftrag: ['Auftrag', 'Ein kleines, prüfbares Arbeitspaket, z. B. „Funktion schreiben und testen“. Das Auftragsbrett zeigt alle.'],
+};
+const KONTEN = {
+  k2:     { name: 'Claude Konto 2', kurz: 'K2', anbieter: 'Claude', ok: true, modelle: ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'], f5: 34, wo: 61, reset: 'neu in 2 h 10 min' },
+  codex:  { name: 'Codex', kurz: 'Codex', anbieter: 'ChatGPT', ok: true, modelle: ['Standardmodell', 'Schnelles Modell'], f5: 12, wo: 28, reset: 'Werte geschätzt', schaetz: true },
+  k1:     { name: 'Claude Konto 1', kurz: 'K1', anbieter: 'Claude', ok: false, warum: 'Gesperrt bis 23.11. – gehört Little Boy/JUB', modelle: ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5'] },
+  gemini: { name: 'Gemini', kurz: 'Gemini', anbieter: 'Google', ok: false, warum: 'Nicht angemeldet', anmelden: true, modelle: [] },
+};
+const SITZUNGEN = [
+  { id: 'csv', projekt: 'csv-tool', vorlage: 'Standard', seit: 'seit 1 h 42 min', zustand: 'laeuft', fertig: 5, gesamt: 8, team: [
+    { rolle: 'orchestrator', name: 'orchestrator', konto: 'k2', modell: 'Opus', s: 'arbeitet', was: 'plant Etappe 3: Export als Excel-Datei' },
+    { rolle: 'taskmanager', name: 'taskmanager', konto: 'k2', modell: 'Sonnet', s: 'arbeitet', was: 'gibt Auftrag T-007 an worker-2' },
+    { rolle: 'worker', name: 'worker-1', konto: 'codex', modell: 'Codex', s: 'arbeitet', was: 'schreibt Tests für die Erkennung des Trennzeichens' },
+    { rolle: 'worker', name: 'worker-2', konto: 'k2', modell: 'Sonnet', s: 'wartet', was: 'wartet auf den nächsten Auftrag' },
+    { rolle: 'pruefer', name: 'prüfer', konto: 'k2', modell: 'Opus', s: 'arbeitet', was: 'prüft T-005 von worker-1 – bisher 14 von 14 Tests grün' },
+    { rolle: 'tester', name: 'tester', konto: 'codex', modell: 'Codex', s: 'wartet', was: 'wartet auf die Lieferung von T-006' },
+  ]},
+  { id: 'probe', projekt: 'fm-probe', vorlage: 'Klein', seit: 'seit 24 min', zustand: 'wartet', fertig: 1, gesamt: 3, team: [
+    { rolle: 'taskmanager', name: 'taskmanager', konto: 'k2', modell: 'Sonnet', s: 'wartet', was: 'wartet, bis du die Frage des Prüfers beantwortet hast' },
+    { rolle: 'worker', name: 'worker-1', konto: 'codex', modell: 'Codex', s: 'arbeitet', was: 'baut die Funktion „summe“ mit Tests' },
+    { rolle: 'pruefer', name: 'prüfer', konto: 'k2', modell: 'Opus', s: 'fragt', was: 'fragt dich: Darf das Testpaket „vitest“ installiert werden?' },
+  ]},
+  { id: 'wetter', projekt: 'wetter-app', vorlage: 'Klein', seit: 'pausiert seit 18:05', zustand: 'pausiert', fertig: 3, gesamt: 6, team: [
+    { rolle: 'taskmanager', name: 'taskmanager', konto: 'k2', modell: 'Sonnet', s: 'pause', was: 'pausiert – vergibt keine neuen Aufträge' },
+    { rolle: 'worker', name: 'worker-1', konto: 'codex', modell: 'Codex', s: 'pause', was: 'pausiert nach Auftrag T-003' },
+    { rolle: 'pruefer', name: 'prüfer', konto: 'k2', modell: 'Sonnet', s: 'pause', was: 'pausiert' },
+  ]},
+];
+const PROJEKTE = [
+  { name: 'csv-tool', art: 'Node', zuletzt: 'läuft gerade' },
+  { name: 'fm-probe', art: 'Node', zuletzt: 'läuft gerade' },
+  { name: 'wetter-app', art: 'Web', zuletzt: 'pausiert' },
+  { name: 'rezepte', art: 'Python', zuletzt: 'zuletzt am 16.11.' },
+];
+const VORLAGEN = {
+  klein:    { name: 'Klein', text: 'Für kleine Aufgaben und zum Ausprobieren.', rollen: { orchestrator: 0, taskmanager: 1, worker: 1, pruefer: 1, tester: 0 } },
+  standard: { name: 'Standard', text: 'Für normale Projekte mit mehreren Schritten.', rollen: { orchestrator: 1, taskmanager: 1, worker: 2, pruefer: 1, tester: 1 } },
+  gross:    { name: 'Groß', text: 'Für große Vorhaben, verbraucht deutlich mehr.', rollen: { orchestrator: 1, taskmanager: 1, worker: 4, pruefer: 1, tester: 1 } },
+};
+const EIGENE = [{ id: 'codexlastig', name: 'Codex-lastig', text: 'Eigene Vorlage · 3 Worker auf Codex, Prüfer auf Claude', rollen: { orchestrator: 0, taskmanager: 1, worker: 3, pruefer: 1, tester: 0 } }];
+/* grobe Schätzwerte: Prozent des 5-h-Fensters pro Stunde und Rolle (synthetisch) */
+const VERBRAUCH = { 'Opus 5.5': 9, 'Sonnet 5.5': 4, 'Haiku 5.5': 1.5, 'Standardmodell': 5, 'Schnelles Modell': 2.5 };
+
+const SCHRITTE = ['Projekt', 'Vorlage', 'Rollen', 'Anbieter & Modell', 'Grenzen', 'Zusammenfassung'];
+
+/* ===== Zustand des Assistenten ===== */
+const W = {
+  projekt: 'csv-tool', neu: false, neuName: '', neuArt: 'Node',
+  vorlage: 'standard', rollen: { ...VORLAGEN.standard.rollen }, zuordnung: {},
+  grenze5: 90, grenzeWo: 85, telegram: true, vorschlag: true, letzte: new Set(),
+};
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const term = (k, text) => `<button type="button" class="term" data-term="${k}">${text || BEGRIFFE[k][0]}</button>`;
+
+function mag(r, opts = {}) {
+  const R = ROLLEN[r.rolle];
+  const label = r.label || R.name;
+  const sub = r.sub ? `<span class="sub">${esc(r.sub)}</span>` : '';
+  const zust = { arbeitet: 'arbeitet', wartet: 'wartet', fragt: 'fragt dich', pause: 'pausiert' }[r.s] || '';
+  return `<span class="mag ${opts.lg ? 'mag-lg' : ''} ${opts.neu ? 'neu' : ''}" style="--c: var(${R.farbe})" data-s="${r.s || ''}" title="${esc(label)}${zust ? ' – ' + zust : ''}"><span class="knopf" aria-hidden="true"></span>${esc(label)}${sub}<span class="sr">${zust ? ', ' + zust : ''}</span></span>`;
+}
+
+/* ===== Startseite ===== */
+function zustandText(s) {
+  return {
+    laeuft: `<span class="state ok"><span class="dot ok puls"></span>läuft</span>`,
+    wartet: `<span class="state wait"><span class="dot wait"></span>wartet auf dich</span>`,
+    pausiert: `<span class="state idle"><span class="dot idle"></span>pausiert</span>`,
+  }[s.zustand];
+}
+function ring(k) {
+  const K = KONTEN[k];
+  const C = (r) => 2 * Math.PI * r;
+  if (!K.ok) {
+    return `<div class="konto aus">
+      <svg class="ring" viewBox="0 0 92 92" aria-hidden="true"><circle class="bg" cx="46" cy="46" r="40" stroke-width="7"/><circle class="bg" cx="46" cy="46" r="31" stroke-width="3.5"/>
+      <g transform="translate(37 36)" fill="none" stroke="var(--text-3)" stroke-width="1.75" stroke-linecap="round"><rect x="1.5" y="8" width="15" height="11" rx="2.2"/><path d="M5 8V5.5a4 4 0 018 0V8"/></g></svg>
+      <b>${K.name}</b><small>${K.warum}${K.anmelden ? ' · <a href="#start" style="color:var(--focus);font-weight:600;text-decoration:none">Anmelden</a>' : ''}</small></div>`;
+  }
+  const o = C(40), i = C(31);
+  const col5 = K.f5 >= 90 ? 'var(--stop)' : K.f5 >= 75 ? 'var(--wait)' : 'var(--ink)';
+  return `<div class="konto">
+    <svg class="ring" viewBox="0 0 92 92" role="img" aria-label="${K.name}: 5-Stunden-Fenster ${K.f5} Prozent, Woche ${K.wo} Prozent">
+      <g transform="rotate(-90 46 46)">
+        <circle class="bg" cx="46" cy="46" r="40" stroke-width="7"/>
+        <circle cx="46" cy="46" r="40" stroke-width="7" stroke="${col5}" stroke-dasharray="${o * K.f5 / 100} ${o}" ${K.schaetz ? 'stroke-opacity="0.75"' : ''}/>
+        <circle class="bg" cx="46" cy="46" r="31" stroke-width="3.5"/>
+        <circle cx="46" cy="46" r="31" stroke-width="3.5" stroke="var(--text-3)" stroke-dasharray="${i * K.wo / 100} ${i}"/>
+      </g>
+      <text class="ring-text" x="46" y="52" text-anchor="middle">${K.f5} %</text>
+    </svg>
+    <b>${K.name}</b><small>Woche ${K.wo} % · ${K.reset}</small></div>`;
+}
+function renderStart() {
+  const wartend = SITZUNGEN.filter((s) => s.zustand === 'wartet');
+  const offen = { csv: true };
+  document.title = 'Übersicht – Fat Man';
+  $('#app').innerHTML = `
+    <p class="demo-note">${icon('info')} Entwurf mit Beispieldaten – noch nicht mit echten Teams verbunden.</p>
+    <section class="ampel" aria-labelledby="ampel-t">
+      <div class="ampel-light" aria-hidden="true"><span class="r"></span><span class="y on"></span><span class="g"></span></div>
+      <div>
+        <h1 id="ampel-t">Eine Sitzung wartet auf dich.</h1>
+        <p>Im Projekt fm-probe fragt der Prüfer nach einer Freigabe. csv-tool läuft normal weiter, wetter-app ist pausiert.</p>
+      </div>
+      <button class="btn btn-big" data-go="frage">${icon('ask')} Frage ansehen</button>
+    </section>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="sitz-t">
+        <div class="panel-head">
+          <h2 id="sitz-t">Sitzungen</h2><span class="count">3</span>
+          <div class="seg" role="group" aria-label="Filter">
+            <button aria-pressed="true">Alle</button><button aria-pressed="false">Laufend</button><button aria-pressed="false">Wartet</button><button aria-pressed="false">Pausiert</button>
+          </div>
+        </div>
+        <ul class="rows">
+          ${SITZUNGEN.map((s) => `
+          <li class="row" open-state="${!!offen[s.id]}" data-id="${s.id}">
+            <button class="row-main" aria-expanded="${!!offen[s.id]}">
+              <span class="proj"><b>${s.projekt}</b><small>${s.vorlage} · ${s.seit}</small></span>
+              <span class="tags">${s.team.map((t) => mag({ ...t, label: t.name, sub: KONTEN[t.konto].kurz })).join('')}</span>
+              <span class="prog">
+                <small><span>${s.fertig} von ${s.gesamt} Aufträgen</span></small>
+                <span class="prog-bar"><i style="width:${Math.round(100 * s.fertig / s.gesamt)}%"></i></span>
+                ${zustandText(s)}
+              </span>
+              <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+            </button>
+            <div class="detail"><div>
+              <div class="lage">
+                <h3>Was passiert gerade?</h3>
+                <ul>${s.team.map((t) => `<li>${mag({ ...t, label: t.name })}<span class="was">${esc(t.was)}</span><span class="wer">${KONTEN[t.konto].name} · ${t.modell}</span></li>`).join('')}</ul>
+              </div>
+              <div class="row-actions">
+                ${s.zustand === 'pausiert' ? `<button class="btn">${icon('play')}Fortsetzen</button>` : `<button class="btn">${icon('pause')}Pause</button>`}
+                <button class="btn">${icon('stop')}Stopp …</button>
+                <button class="btn btn-quiet">Auftragsbrett öffnen</button>
+                <button class="btn btn-quiet">${icon('term')}Terminal zeigen</button>
+              </div>
+            </div></div>
+          </li>`).join('')}
+        </ul>
+      </section>
+
+      <div class="side">
+        <section class="panel" aria-labelledby="warte-t">
+          <div class="panel-head"><h2 id="warte-t">Wartet auf dich</h2><span class="count">${wartend.length}</span></div>
+          <div class="ask" id="frage">
+            <div class="ask-top">${icon('ask')} fm-probe · Prüfer · ${term('stufe2')}</div>
+            <p>Darf das Testpaket „vitest“ (Lizenz MIT, 1,8 MB) im Projekt installiert werden? Der Worker braucht es für die Tests.</p>
+            <div class="btns"><button class="btn btn-primary">Erlauben</button><button class="btn">Ablehnen</button><button class="btn btn-quiet">Nachfragen</button></div>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="kont-t">
+          <div class="panel-head"><h2 id="kont-t">${term('kontingent', 'Kontingente')}</h2></div>
+          <div class="konten">${['k2', 'codex', 'k1', 'gemini'].map(ring).join('')}</div>
+          <div class="legend"><span><i style="background:var(--ink)"></i>außen: ${term('fenster')}</span><span><i style="background:var(--text-3)"></i>innen: Woche</span></div>
+        </section>
+      </div>
+    </div>`;
+  document.querySelectorAll('.row-main').forEach((b) => b.addEventListener('click', () => {
+    const li = b.closest('.row'); const o = li.getAttribute('open-state') !== 'true';
+    li.setAttribute('open-state', o); b.setAttribute('aria-expanded', o);
+  }));
+  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
+    b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  }));
+  $('[data-go="frage"]').addEventListener('click', () => { const f = $('#frage'); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.015)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' }); });
+}
+
+/* ===== Assistent ===== */
+function instanzen() {
+  const out = [];
+  for (const r of Object.keys(ROLLEN)) {
+    const n = W.rollen[r] || 0;
+    for (let i = 1; i <= n; i++) out.push({ key: r === 'worker' ? `worker-${i}` : r, rolle: r, label: r === 'worker' ? `worker-${i}` : ROLLEN[r].name });
+  }
+  return out;
+}
+function vorschlagFuer(key, rolle) {
+  if (rolle === 'worker') return key === 'worker-1' || key === 'worker-3' ? { konto: 'codex', modell: 'Standardmodell' } : { konto: 'k2', modell: 'Sonnet 5.5' };
+  if (rolle === 'orchestrator') return { konto: 'k2', modell: 'Opus 5.5' };
+  if (rolle === 'pruefer') return { konto: 'k2', modell: 'Opus 5.5' };
+  if (rolle === 'tester') return { konto: 'codex', modell: 'Schnelles Modell' };
+  return { konto: 'k2', modell: 'Sonnet 5.5' };
+}
+function zuordnung(inst) { return W.zuordnung[inst.key] || (W.zuordnung[inst.key] = vorschlagFuer(inst.key, inst.rolle)); }
+function schaetzung() {
+  const je = {};
+  for (const inst of instanzen()) { const z = zuordnung(inst); je[z.konto] = (je[z.konto] || 0) + (VERBRAUCH[z.modell] || 3); }
+  return je;
+}
+
+function stepProjekt() {
+  return `<h2>Woran soll das Team arbeiten?</h2>
+    <p class="lead">Wähle ein vorhandenes Projekt oder lege ein neues an. Fat Man richtet den Ordner und den Steuerordner für dich ein.</p>
+    <div class="choices" role="radiogroup" aria-label="Projekt">
+      ${PROJEKTE.map((p) => `<button class="choice" role="radio" aria-checked="${!W.neu && W.projekt === p.name}" data-proj="${p.name}">
+        <span class="choice-row"><b>${p.name}</b><span class="badge">${p.art}</span></span><small>${p.zuletzt}</small></button>`).join('')}
+    </div>
+    <div class="subhead">Oder neu anlegen</div>
+    <div class="newproj">
+      <div class="field"><label for="np">Name des neuen Projekts</label><input id="np" class="input" placeholder="z. B. haushaltsbuch" value="${esc(W.neuName)}"></div>
+      <div class="field"><label>Projektart</label><div class="seg" role="group" aria-label="Projektart">${['Node', 'Python', 'Web', 'Allgemein'].map((a) => `<button data-art="${a}" aria-pressed="${W.neuArt === a}">${a}</button>`).join('')}</div></div>
+    </div>`;
+}
+function stepVorlage() {
+  const card = (id, V, eigene) => `<button class="choice" role="radio" aria-checked="${W.vorlage === id}" data-vorlage="${id}">
+      <b>${V.name}</b><small>${V.text}</small>
+      <span class="tags">${Object.entries(V.rollen).flatMap(([r, n]) => n ? [mag({ rolle: r, label: n > 1 ? `${n} × ${ROLLEN[r].name}` : ROLLEN[r].name })] : []).join('')}</span></button>`;
+  return `<h2>Wie groß soll das Team sein?</h2>
+    <p class="lead">Eine Vorlage ist nur der Anfang. Im nächsten Schritt kannst du jede Rolle anpassen.</p>
+    <div class="choices three" role="radiogroup" aria-label="Vorlage">${Object.entries(VORLAGEN).map(([id, V]) => card(id, V)).join('')}</div>
+    <div class="subhead">Deine Vorlagen</div>
+    <div class="choices" role="radiogroup" aria-label="Eigene Vorlagen">${EIGENE.map((V) => card(V.id, V, true)).join('')}</div>`;
+}
+function stepRollen() {
+  const item = (r, min, max, pflicht) => {
+    const n = W.rollen[r] || 0;
+    const ctrl = pflicht ? `<span class="pflicht">immer dabei</span>`
+      : max === 1 ? `<button class="switch" role="switch" aria-checked="${n === 1}" aria-label="${ROLLEN[r].name} dabei" data-toggle="${r}"></button>`
+      : `<span class="stepper"><button data-dec="${r}" ${n <= min ? 'disabled' : ''} aria-label="Einen ${ROLLEN[r].name} weniger">−</button><output aria-live="polite">${n}</output><button data-inc="${r}" ${n >= max ? 'disabled' : ''} aria-label="Einen ${ROLLEN[r].name} mehr">+</button></span>`;
+    return `<div class="roleitem">${mag({ rolle: r }, { lg: true })}<p>${ROLLEN[r].erkl}${r === 'worker' ? ' ' + term('worktree', 'Was ist eine Arbeitskopie?') : ''}</p>${ctrl}</div>`;
+  };
+  return `<h2>Wer ist im Team?</h2>
+    <p class="lead">Schalte Rollen dazu oder ab und lege fest, wie viele Worker gleichzeitig arbeiten. Mehr Worker sind schneller, verbrauchen aber mehr.</p>
+    <div class="rolelist">${item('orchestrator', 0, 1)}${item('taskmanager', 1, 1, true)}${item('worker', 1, 4)}${item('pruefer', 0, 1)}${item('tester', 0, 1)}</div>`;
+}
+function stepAnbieter() {
+  const opts = (z) => Object.entries(KONTEN).map(([k, K]) => `<option value="${k}" ${z.konto === k ? 'selected' : ''} ${K.ok ? '' : 'disabled'}>${K.name}${K.ok ? '' : ' – ' + K.warum}</option>`).join('');
+  const mopts = (z) => KONTEN[z.konto].modelle.map((m) => `<option ${z.modell === m ? 'selected' : ''}>${m}</option>`).join('');
+  const workerCodex = instanzen().some((i) => i.rolle === 'worker' && zuordnung(i).konto === 'codex');
+  const pr = instanzen().find((i) => i.rolle === 'pruefer');
+  return `<h2>Wer arbeitet womit?</h2>
+    <p class="lead">Für jede Rolle wählst du Anbieter und Modell. Zur Auswahl steht nur, was auf diesem Rechner installiert und angemeldet ist.</p>
+    <div class="accounts">${Object.entries(KONTEN).map(([k, K]) => `<div class="acc ${K.ok ? '' : 'off'}"><b>${K.ok ? '<span class="dot ok"></span>' : icon('lock')}${K.name}</b><small>${K.ok ? 'angemeldet · ' + K.modelle.length + ' Modelle' : K.warum}${K.anmelden ? ' · <a href="#neu/4">Anmelden</a>' : ''}</small></div>`).join('')}</div>
+    ${W.vorschlag && pr ? `<div class="hint">${icon('bulb')}<p><b>Vorschlag:</b> Der Prüfer arbeitet bei Claude, weil ${workerCodex ? 'Worker bei Codex arbeiten' : 'die Worker bei Claude arbeiten – besser wäre Codex für einen Worker'}. So prüft ein anderer Anbieter, was geliefert wird. Opus für schwierige Logik, Codex für Routine.</p><button class="btn" data-dismiss>Verstanden</button></div>` : ''}
+    <div class="assign">${instanzen().map((inst) => { const z = zuordnung(inst); return `<div class="assign-row">
+      ${mag({ rolle: inst.rolle, label: inst.label }, { lg: true })}
+      <div class="select"><select aria-label="Anbieter für ${inst.label}" data-konto="${inst.key}">${opts(z)}</select></div>
+      <div class="select"><select aria-label="Modell für ${inst.label}" data-modell="${inst.key}">${mopts(z)}</select></div></div>`; }).join('')}</div>`;
+}
+function stepGrenzen() {
+  return `<h2>Wann soll das Team bremsen?</h2>
+    <p class="lead">So bleibt genug ${term('kontingent')} übrig, auch für deine eigene Arbeit. Laufende Aufträge werden immer fertig.</p>
+    <div class="limits">
+      <div class="limit"><div class="limit-top"><b>Keine neuen Aufträge ab</b><output id="o5">${W.grenze5} %</output></div>
+        <p>Erreicht ein Konto diesen Stand im ${term('fenster')}, vergibt der Taskmanager keine neuen Aufträge mehr an Rollen auf diesem Konto.</p>
+        <input type="range" min="50" max="100" step="5" value="${W.grenze5}" data-range="grenze5" aria-label="Grenze 5-Stunden-Fenster" style="--p:${(W.grenze5 - 50) * 2}%"><div class="scale"><span>50 %</span><span>100 %</span></div></div>
+      <div class="limit"><div class="limit-top"><b>Dich fragen ab</b><output id="oWo">${W.grenzeWo} % der Woche</output></div>
+        <p>Ab diesem Wochenstand wird jeder neue Auftrag zur ${term('stufe2')}: Das Team fragt dich, bevor es weitermacht.</p>
+        <input type="range" min="50" max="100" step="5" value="${W.grenzeWo}" data-range="grenzeWo" aria-label="Grenze Woche" style="--p:${(W.grenzeWo - 50) * 2}%"><div class="scale"><span>50 %</span><span>100 %</span></div></div>
+      <div class="opt"><div><b>Zusätzlich per Telegram melden</b><small>Fragen erscheinen immer hier im Leitstand. Telegram schickt sie zusätzlich aufs Handy.</small></div><button class="switch" role="switch" aria-checked="${W.telegram}" data-tg aria-label="Telegram"></button></div>
+    </div>`;
+}
+function stepZusammenfassung() {
+  const proj = W.neu ? `${W.neuName || 'neues Projekt'} (neu, ${W.neuArt})` : W.projekt;
+  const je = schaetzung();
+  return `<h2>Alles bereit?</h2>
+    <p class="lead">Prüf kurz die Angaben. Mit „Team starten“ öffnet Fat Man alle Rollen im Hintergrund. Du kannst jederzeit pausieren.</p>
+    <dl class="sum">
+      <div class="sum-row"><dt>Projekt</dt><dd>${esc(proj)}</dd></div>
+      <div class="sum-row"><dt>Vorlage</dt><dd>${(VORLAGEN[W.vorlage] || EIGENE.find((e) => e.id === W.vorlage)).name}</dd></div>
+      <div class="sum-row"><dt>Team</dt><dd><span class="tags">${instanzen().map((i) => { const z = zuordnung(i); return mag({ rolle: i.rolle, label: i.label, sub: KONTEN[z.konto].kurz + ' · ' + z.modell.replace(' 5.5', '') }); }).join('')}</span></dd></div>
+      <div class="sum-row"><dt>Grenzen</dt><dd>Keine neuen Aufträge ab ${W.grenze5} % im 5-h-Fenster · Rückfrage ab ${W.grenzeWo} % der Woche</dd></div>
+      <div class="sum-row"><dt>Verbrauch</dt><dd>${Object.entries(je).map(([k, v]) => `${KONTEN[k].name}: ca. ${Math.round(v)} % pro Stunde`).join(' · ')}</dd></div>
+      <div class="sum-row"><dt>Benachrichtigung</dt><dd>Leitstand${W.telegram ? ' und Telegram' : ''}</dd></div>
+    </dl>`;
+}
+const STEP_FN = [stepProjekt, stepVorlage, stepRollen, stepAnbieter, stepGrenzen, stepZusammenfassung];
+
+function tafel() {
+  const inst = instanzen();
+  const je = schaetzung();
+  const bars = Object.entries(je).map(([k, v]) => {
+    const K = KONTEN[k]; const nach = Math.min(100, K.f5 + v);
+    return `<div class="est-row"><div class="lbl"><b>${K.name}</b><span>ca. ${Math.round(v)} % / Stunde</span></div>
+      <div class="est-bar" title="jetzt ${K.f5} %, nach einer Stunde ca. ${Math.round(nach)} %"><i style="width:${nach}%;background:linear-gradient(to right, var(--text-3) 0 ${(K.f5 / nach) * 100}%, ${nach >= W.grenze5 ? 'var(--wait)' : 'var(--ink)'} ${(K.f5 / nach) * 100}% 100%)"></i></div></div>`;
+  }).join('');
+  const html = `<h3>Deine Team-Tafel</h3>
+    <div class="tafel-board"><div class="stack">${inst.map((i) => { const z = zuordnung(i); return mag({ rolle: i.rolle, label: i.label, sub: KONTEN[z.konto].kurz + ' · ' + z.modell.replace(' 5.5', '') }, { neu: !W.letzte.has(i.key) }); }).join('')}</div></div>
+    <h3>Verbrauch vor dem Start</h3>
+    <div class="est">${bars}<small>Grau: heute schon verbraucht. Schwarz: geschätzt nach einer Stunde mit diesem Team, aus bisherigen Messwerten. ${je.codex ? 'Für Codex gibt es noch wenige Messwerte.' : ''}</small></div>`;
+  W.letzte = new Set(inst.map((i) => i.key));
+  return html;
+}
+
+function renderWizard(n) {
+  document.title = `Neue Sitzung · ${SCHRITTE[n - 1]} – Fat Man`;
+  const app = $('#app');
+  const first = !app.querySelector('.wiz');
+  if (first) {
+    app.innerHTML = `
+      <div class="wiz-head"><h1>Neue Sitzung</h1><a class="btn btn-quiet" href="#start">${icon('x')}Abbrechen</a></div>
+      <div class="wiz">
+        <nav class="panel steps-panel" aria-label="Schritte"><ol class="steps" id="steps"></ol></nav>
+        <section class="panel stage" id="stage" aria-live="polite"></section>
+        <aside class="panel tafel" id="tafel" aria-label="Team-Tafel"></aside>
+      </div>`;
+  }
+  $('#steps').innerHTML = SCHRITTE.map((t, i) => `<li ${i + 1 === n ? 'aria-current="step"' : ''} class="${i + 1 < n ? 'done' : ''}"><button data-step="${i + 1}"><span class="n">${i + 1}</span>${t}</button></li>`).join('');
+  $('#stage').innerHTML = `<div class="stage-body">${STEP_FN[n - 1]()}</div>
+    <div class="stage-foot">
+      ${n > 1 ? `<a class="btn" href="#neu/${n - 1}">${icon('left')}Zurück</a>` : ''}
+      <span class="spacer"></span><small>Schritt ${n} von 6</small>
+      ${n < 6 ? `<a class="btn btn-primary" href="#neu/${n + 1}">Weiter</a>` : `<button class="btn btn-primary btn-big" id="go">${icon('play')}Team starten</button>`}
+    </div>`;
+  $('#tafel').innerHTML = tafel();
+  wireWizard(n);
+}
+function refresh(n) { $('#tafel').innerHTML = tafel(); const body = $('.stage-body'); const y = window.scrollY; body.innerHTML = STEP_FN[n - 1](); body.style.animation = 'none'; window.scrollTo(0, y); wireWizard(n); }
+function wireWizard(n) {
+  document.querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { location.hash = `#neu/${b.dataset.step}`; });
+  document.querySelectorAll('[data-proj]').forEach((b) => b.onclick = () => { W.projekt = b.dataset.proj; W.neu = false; refresh(n); });
+  const np = $('#np'); if (np) np.oninput = () => { W.neuName = np.value; W.neu = np.value.trim().length > 0; document.querySelectorAll('[data-proj]').forEach((b) => b.setAttribute('aria-checked', !W.neu && W.projekt === b.dataset.proj)); };
+  document.querySelectorAll('[data-art]').forEach((b) => b.onclick = () => { W.neuArt = b.dataset.art; refresh(n); });
+  document.querySelectorAll('[data-vorlage]').forEach((b) => b.onclick = () => {
+    W.vorlage = b.dataset.vorlage; const V = VORLAGEN[W.vorlage] || EIGENE.find((e) => e.id === W.vorlage);
+    W.rollen = { ...V.rollen }; W.zuordnung = {}; refresh(n);
+  });
+  document.querySelectorAll('[data-inc]').forEach((b) => b.onclick = () => { W.rollen[b.dataset.inc]++; refresh(n); });
+  document.querySelectorAll('[data-dec]').forEach((b) => b.onclick = () => { W.rollen[b.dataset.dec]--; refresh(n); });
+  document.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => { const r = b.dataset.toggle; W.rollen[r] = W.rollen[r] ? 0 : 1; refresh(n); });
+  document.querySelectorAll('[data-konto]').forEach((s) => s.onchange = () => { const k = s.value; W.zuordnung[s.dataset.konto] = { konto: k, modell: KONTEN[k].modelle[KONTEN[k].modelle.length > 1 ? 1 : 0] }; refresh(n); });
+  document.querySelectorAll('[data-modell]').forEach((s) => s.onchange = () => { W.zuordnung[s.dataset.modell].modell = s.value; refresh(n); });
+  const d = $('[data-dismiss]'); if (d) d.onclick = () => { W.vorschlag = false; refresh(n); };
+  document.querySelectorAll('[data-range]').forEach((r) => r.oninput = () => {
+    W[r.dataset.range] = +r.value; r.style.setProperty('--p', `${(r.value - 50) * 2}%`);
+    if (r.dataset.range === 'grenze5') $('#o5').textContent = `${r.value} %`; else $('#oWo').textContent = `${r.value} % der Woche`;
+    $('#tafel').innerHTML = tafel();
+  });
+  const tg = $('[data-tg]'); if (tg) tg.onclick = () => { W.telegram = !W.telegram; tg.setAttribute('aria-checked', W.telegram); };
+  const go = $('#go'); if (go) go.onclick = () => { go.disabled = true; go.innerHTML = 'Team wird gestartet …'; setTimeout(() => { location.hash = '#start'; }, 900); };
+}
+
+/* ===== Fachbegriffe ===== */
+const pop = $('#pop');
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('.term');
+  if (!t) { pop.classList.remove('show'); return; }
+  const [titel, text] = BEGRIFFE[t.dataset.term];
+  pop.innerHTML = `<b>${titel}</b>${text}`;
+  const r = t.getBoundingClientRect();
+  pop.style.left = Math.max(12, Math.min(r.left, innerWidth - 312)) + 'px';
+  pop.style.top = r.bottom + 8 + 'px';
+  pop.classList.add('show');
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pop.classList.remove('show'); });
+
+/* ===== Thema ===== */
+const params = new URLSearchParams(location.search);
+function setTheme(t) { document.documentElement.dataset.theme = t; $('#theme use').setAttribute('href', t === 'dark' ? '#i-sun' : '#i-moon'); $('#theme').setAttribute('aria-label', t === 'dark' ? 'Helles Thema' : 'Dunkles Thema'); }
+setTheme(params.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('#theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+/* ===== Navigation ===== */
+function route() {
+  const h = location.hash || '#start';
+  const m = h.match(/^#neu\/(\d)/);
+  document.querySelectorAll('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', !m && a.dataset.nav === 'start') || a.removeAttribute('aria-current'));
+  document.querySelector('[data-nav="start"]').setAttribute('aria-current', 'page');
+  $('#newbtn').style.visibility = m ? 'hidden' : 'visible';
+  if (m) renderWizard(Math.min(6, Math.max(1, +m[1])));
+  else renderStart();
+  if (!m || !params.has('keep')) window.scrollTo(0, 0);
+}
+addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

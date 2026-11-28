@@ -1,0 +1,329 @@
+"""Tests für Auftragsbrücke, Verbrauch je Konto und Teamstart-Helfer (ohne KI, mit Schein-herdr).
+
+Aufruf in Ubuntu:  python3 -m unittest discover -s /mnt/c/dev/fat-man/tests/wsl -v
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+WSL = os.path.join(os.path.dirname(os.path.dirname(HIER)), "werkzeuge", "wsl")
+sys.path.insert(0, WSL)
+sys.path.insert(0, HIER)
+from schein_herdr import ScheinHerdr  # noqa: E402
+
+
+def lade(dateiname, modulname):
+    spec = importlib.util.spec_from_file_location(modulname, os.path.join(WSL, dateiname))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def lies(pfad):
+    with open(pfad, encoding="utf-8") as f:
+        return f.read()
+
+
+def lies_json(pfad):
+    return json.loads(lies(pfad))
+
+
+def schreib(pfad, text):
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def git(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+class Grund(unittest.TestCase):
+    """Legt HOME, Schein-herdr, Repo mit Worktree und Steuerordner in /tmp an."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fmt-", dir="/tmp")
+        self.alt_home = os.environ.get("HOME")
+        os.environ["HOME"] = self.tmp
+        os.environ["FM_LEISE"] = "1"
+        self.herdr = ScheinHerdr(os.path.join(self.tmp, ".config/herdr/sessions/fmtest/herdr.sock"))
+        self.hd = lade("fm_herdr.py", "fm_herdr")
+        sys.modules["fm_herdr"] = self.hd
+        self.br_mod = lade("fm-bruecke.py", "fm_bruecke")
+        self.repo = os.path.join(self.tmp, "projekte", "p")
+        self.steuer = self.repo + "-control"
+        self.wt = self.repo + "-worker-1"
+        os.makedirs(self.steuer)
+        git("init", "-q", "-b", "main", self.repo, cwd=self.tmp)
+        git("-c", "user.name=t", "-c", "user.email=t@l", "commit", "-q", "--allow-empty", "-m", "init", cwd=self.repo)
+        git("worktree", "add", "-q", "-b", "agent/worker-1", self.wt, "main", cwd=self.repo)
+        git("config", "user.name", "t", cwd=self.wt)
+        git("config", "user.email", "t@l", cwd=self.wt)
+        with open(os.path.join(self.repo, ".git", "info", "exclude"), "a") as f:
+            f.write(".fm/\n")
+        for o in (self.wt, self.repo, self.steuer):
+            os.makedirs(os.path.join(o, ".fm", "rueckgaben"), exist_ok=True)
+        team = {"projekt": "p", "mitglieder": {
+            "taskmanager": {"rolle": "taskmanager", "konto": "konto2", "ordner": self.steuer, "pane_id": "w1:p1", "darf_committen": False},
+            "worker-1": {"rolle": "developer", "konto": "codex", "ordner": self.wt, "pane_id": "w1:p2", "darf_committen": True},
+            "pruefer": {"rolle": "reviewer", "konto": "konto2", "ordner": self.repo, "pane_id": "w1:p3", "darf_committen": False},
+            "orchestrator": {"rolle": "orchestrator", "konto": "konto2", "ordner": self.repo, "pane_id": "w1:p4", "darf_committen": False},
+        }}
+        os.makedirs(os.path.join(self.steuer, "bruecke"))
+        with open(os.path.join(self.steuer, "bruecke", "team.json"), "w") as f:
+            json.dump(team, f)
+        self.herdr.agent("w1:p1", "taskmanager")
+        self.herdr.agent("w1:p2", None, art="codex")
+        self.herdr.agent("w1:p3", "pruefer")
+        self.br = self.br_mod.Bruecke(self.steuer, "fmtest")
+
+    def tearDown(self):
+        self.herdr.stop()
+        os.environ["HOME"] = self.alt_home
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def anfrage(self, aid, **daten):
+        pfad = os.path.join(self.steuer, "bruecke", "anfragen", f"{aid}.json")
+        with open(pfad, "w") as f:
+            json.dump(daten, f)
+        alt = time.time() - 5
+        os.utime(pfad, (alt, alt))  # Brücke wartet sonst 0,5 s auf fertig geschriebene Dateien
+
+    def antwort(self, aid, warte=10):
+        pfad = os.path.join(self.steuer, "bruecke", "antworten", f"{aid}.json")
+        ende = time.time() + warte
+        while time.time() < ende:
+            self.br.runde()
+            if os.path.exists(pfad):
+                return lies_json(pfad)
+            time.sleep(0.2)
+        self.fail(f"keine Antwort für {aid}")
+
+    def alt_machen(self, pfad):
+        alt = time.time() - 5
+        os.utime(pfad, (alt, alt))
+
+
+class TestAnfragen(Grund):
+    def test_ungueltige_anfragen_werden_abgelehnt(self):
+        self.anfrage("A1", an="niemand", task_id="T-1", text="x")
+        self.anfrage("A2", an="worker-1", task_id="../boese", text="x")
+        self.anfrage("A3", an="worker-1", task_id="T-3", text="x" * 20000)
+        self.anfrage("A4", an="taskmanager", task_id="T-4", text="x")
+        self.anfrage("A5", an="worker-1", task_id="T-5", text="  ")
+        for aid in ("A1", "A2", "A3", "A4", "A5"):
+            a = self.antwort(aid)
+            self.assertEqual(a["status"], "abgelehnt", aid)
+            self.assertFalse(a["ok"])
+        self.assertEqual(self.herdr.prompts[:0], [])
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p2"], "abgelehnte Anfragen dürfen nichts zustellen")
+
+    def test_zustellung_mit_kennung_rueckgabe_und_meldung(self):
+        def agent_arbeitet(pane, text):
+            with open(os.path.join(self.wt, ".fm", "rueckgaben", "T-001.md"), "w") as f:
+                f.write("Status: geliefert\n")
+            self.alt_machen(os.path.join(self.wt, ".fm", "rueckgaben", "T-001.md"))
+            return "idle"
+        self.herdr.bei_prompt = agent_arbeitet
+        self.anfrage("A10", an="worker-1", task_id="T-001", run_id="r1", text="Baue summe().")
+        a = self.antwort("A10")
+        self.assertTrue(a["ok"], a)
+        self.assertEqual(a["status"], "idle")
+        ziel, text = [p for p in self.herdr.prompts if p[0] == "w1:p2"][0]
+        self.assertTrue(text.startswith("[Auftrag vom Taskmanager · Projekt p · task_id T-001 · run_id r1"), text)
+        self.assertIn("keine Freigabe von Nils", text.splitlines()[0])
+        self.assertIn(".fm/rueckgaben/T-001.md", text)
+        rueck = os.path.join(self.steuer, "rueckgaben", "T-001.md")
+        self.assertTrue(os.path.exists(rueck))
+        self.assertIn("Status: geliefert", lies(rueck))
+        self.br.runde()  # Meldung an den Taskmanager
+        meldungen = [t for p, t in self.herdr.prompts if p == "w1:p1"]
+        self.assertTrue(meldungen and meldungen[-1].startswith("[Meldung der Fat-Man-Brücke · keine Freigabe von Nils]"))
+        self.assertIn("A10", meldungen[-1])
+        self.assertTrue(os.path.exists(os.path.join(self.steuer, "bruecke", "erledigt", "A10.json")))
+
+    def test_blockiertes_ziel_bekommt_nichts(self):
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="blocked")
+        self.herdr.bildschirm["w1:p2"] = "Allow command? [y/n]"
+        self.anfrage("A20", an="worker-1", task_id="T-2", text="x")
+        a = self.antwort("A20")
+        self.assertEqual(a["fehler"], "ziel_blockiert")
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p2"])
+        self.assertIn("Allow command", lies(a["bildschirm"]))
+
+    def test_idle_mit_sichtbarem_dialog_bekommt_nichts(self):
+        # herdr meldet Start-/Auswahlfragen als idle (fm-probe 2026-11-18); die Bruecke liest den Bildschirm
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="idle")
+        self.herdr.bildschirm["w1:p2"] = " Yes, I\n trust this\n folder\n\n Enter to\n confirm"
+        self.anfrage("A21", an="worker-1", task_id="T-21", text="x")
+        a = self.antwort("A21")
+        self.assertEqual(a["fehler"], "ziel_blockiert")
+        self.assertIn("trust this folder", a["meldung"])
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p2"])
+        self.br.lagebild()
+        st = lies_json(os.path.join(self.steuer, "bruecke", "status.json"))
+        self.assertEqual(st["mitglieder"]["worker-1"]["status"], "blocked")
+        # Meldung an einen Taskmanager mit offener Frage wartet
+        self.herdr.agent("w1:p1", "taskmanager", status="idle")
+        self.herdr.bildschirm["w1:p1"] = "Do you trust the files in this folder?"
+        self.br.meldungen.clear()
+        vorher = len(self.herdr.prompts)
+        self.br.meldungen.append("test")
+        self.br.melden()
+        self.assertEqual(len(self.herdr.prompts), vorher)
+        self.assertEqual(list(self.br.meldungen), ["test"])
+
+    def test_ohne_rueckgabe_nicht_ok(self):
+        self.herdr.bei_prompt = lambda pane, text: "idle"
+        self.anfrage("A30", an="worker-1", task_id="T-3", text="x")
+        a = self.antwort("A30")
+        self.assertFalse(a["ok"])
+        self.assertIsNone(a["rueckgabe"])
+
+    def test_je_ziel_nur_ein_auftrag(self):
+        reihenfolge = []
+
+        def langsam(pane, text):
+            reihenfolge.append(("start", text.split("task_id ")[1].split(" ")[0]))
+            time.sleep(0.6)
+            reihenfolge.append(("ende", text.split("task_id ")[1].split(" ")[0]))
+            return "idle"
+        self.herdr.bei_prompt = langsam
+        self.anfrage("B1", an="worker-1", task_id="T-a", text="x")
+        self.anfrage("B2", an="worker-1", task_id="T-b", text="y")
+        self.antwort("B1")
+        self.antwort("B2")
+        self.assertEqual(reihenfolge, [("start", "T-a"), ("ende", "T-a"), ("start", "T-b"), ("ende", "T-b")])
+
+
+class TestLagebild(Grund):
+    def test_namen_status_und_hinweis(self):
+        self.br.runde()
+        self.assertIn(("w1:p2", "worker-1"), self.herdr.umbenannt)
+        st = lies_json(os.path.join(self.steuer, "bruecke", "status.json"))
+        self.assertEqual(st["mitglieder"]["worker-1"]["konto"], "codex")
+        self.assertEqual(st["mitglieder"]["orchestrator"]["status"], "kein-agent")
+        self.herdr.agent("w1:p3", "pruefer", status="blocked")
+        self.br.runde()
+        self.assertTrue(any("pruefer" in h["title"] for h in self.herdr.hinweise))
+
+
+class TestRueckgabenUndCommits(Grund):
+    def test_aeltere_rueckgabe_bleibt_erhalten(self):
+        for inhalt in ("erste", "zweite"):
+            p = os.path.join(self.wt, ".fm", "rueckgaben", "T-7.md")
+            schreib(p, inhalt)
+            self.alt_machen(p)
+            self.br.rueckgaben_einsammeln()
+            time.sleep(1.1)  # Zeitstempel im Archivnamen
+        self.assertIn("zweite", lies(os.path.join(self.steuer, "rueckgaben", "T-7.md")))
+        aeltere = os.listdir(os.path.join(self.steuer, "rueckgaben", "aeltere"))
+        self.assertEqual(len(aeltere), 1)
+
+    def commit_anfrage(self, ordner, nachricht):
+        p = os.path.join(ordner, ".fm", "commit-anfrage.json")
+        schreib(p, json.dumps({"nachricht": nachricht}))
+        self.alt_machen(p)
+        self.br.commits()
+        return lies_json(os.path.join(ordner, ".fm", "commit-ergebnis.json"))
+
+    def test_commit_fuer_codex_worker(self):
+        schreib(os.path.join(self.wt, "summe.js"), "module.exports=(a,b)=>a+b\n")
+        schreib(os.path.join(self.wt, ".fm", "notiz.txt"), "nicht committen")
+        e = self.commit_anfrage(self.wt, "T-001: summe")
+        self.assertTrue(e["ok"], e)
+        self.assertEqual(e["commit"], git("rev-parse", "HEAD", cwd=self.wt))
+        self.assertEqual(git("show", "--name-only", "--format=", "HEAD", cwd=self.wt).split(), ["summe.js"])
+
+    def test_commit_ohne_hooks(self):
+        hook = os.path.join(self.repo, ".git", "hooks", "pre-commit")
+        schreib(hook, "#!/bin/sh\ntouch /tmp/fm-hook-lief\nexit 1\n")
+        os.chmod(hook, 0o755)
+        schreib(os.path.join(self.wt, "a.txt"), "a")
+        if os.path.exists("/tmp/fm-hook-lief"):
+            os.remove("/tmp/fm-hook-lief")
+        e = self.commit_anfrage(self.wt, "mit hook")
+        self.assertTrue(e["ok"], e)
+        self.assertFalse(os.path.exists("/tmp/fm-hook-lief"), "Git-Hook darf nicht laufen")
+
+    def test_commit_verweigert(self):
+        e = self.commit_anfrage(self.wt, "")
+        self.assertFalse(e["ok"])
+        e = self.commit_anfrage(self.wt, "nichts geaendert")
+        self.assertIn("nichts zu committen", e["fehler"])
+        schreib(os.path.join(self.repo, "b.txt"), "b")
+        e = self.commit_anfrage(self.repo, "pruefer will committen")
+        self.assertFalse(e["ok"])
+        self.assertIn("darf nicht committen", e["fehler"])
+        git("checkout", "-q", "-b", "fremd", cwd=self.wt)
+        schreib(os.path.join(self.wt, "c.txt"), "c")
+        e = self.commit_anfrage(self.wt, "falscher branch")
+        self.assertIn("falscher Branch", e["fehler"])
+
+
+class TestVerbrauch(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fmv-")
+        sys.path.insert(0, WSL)
+        self.fv = lade("fm_verbrauch.py", "fm_verbrauch")
+        sys.modules["fm_verbrauch"] = self.fv
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_monoton_je_fenster_und_uebersicht(self):
+        s = lambda p, r: {"rolle": "x", "fuenf_stunden_prozent": p, "fuenf_stunden_reset": r, "woche_prozent": 10, "woche_reset": 900}
+        self.fv.speichere(self.tmp, "konto2", s(40, 100))
+        self.assertEqual(self.fv.speichere(self.tmp, "konto2", s(30, 100))["fuenf_stunden_prozent"], 40)  # nicht absenken
+        self.assertEqual(self.fv.speichere(self.tmp, "konto2", s(5, 200))["fuenf_stunden_prozent"], 5)    # neues Fenster
+        self.assertEqual(self.fv.speichere(self.tmp, "konto2", s(50, 100))["fuenf_stunden_prozent"], 5)   # altes Fenster
+        self.fv.speichere(self.tmp, "codex", s(12, 300))
+        ue = lies_json(os.path.join(self.tmp, "verbrauch", "uebersicht.json"))
+        self.assertEqual(set(ue["konten"]), {"konto2", "codex"})
+        log = lies(os.path.join(self.tmp, "verbrauch", "konto2", "log.jsonl")).splitlines()
+        self.assertGreaterEqual(len(log), 2)
+
+    def test_codex_rollout_auslesen(self):
+        cv = lade("codex-verbrauch.py", "codex_verbrauch")
+        home = os.path.join(self.tmp, "codex")
+        os.makedirs(os.path.join(home, "sessions", "2026", "11", "18"))
+        zeilen = [
+            {"timestamp": "t1", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+                "primary": {"used_percent": 3.0, "window_minutes": 300, "resets_at": 1000},
+                "secondary": {"used_percent": 20.0, "window_minutes": 10080, "resets_at": 9000}}}},
+            {"timestamp": "t2", "type": "event_msg", "payload": {"type": "agent_message", "message": "hallo"}},
+            {"timestamp": "t3", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {
+                "primary": {"used_percent": 7.5, "window_minutes": 300, "resets_at": 1000},
+                "secondary": {"used_percent": 21.0, "window_minutes": 10080, "resets_at": 9000}, "plan_type": "pro"}}},
+        ]
+        with open(os.path.join(home, "sessions", "2026", "11", "18", "rollout-a.jsonl"), "w") as f:
+            f.write("\n".join(json.dumps(z) for z in zeilen) + "\n")
+        steuer = os.path.join(self.tmp, "steuer")
+        os.makedirs(steuer)
+        st = cv.einmal(steuer, home, "worker-1")
+        self.assertEqual((st["fuenf_stunden_prozent"], st["woche_prozent"], st["plan"]), (7.5, 21.0, "pro"))
+        self.assertEqual(st["konto"], "codex")
+        # ohne window_minutes: primary = 5 h, secondary = Woche
+        self.assertEqual(cv.fenster({"primary": {"used_percent": 1}, "secondary": {"used_percent": 2}}), ((1.0, None), (2.0, None)))
+
+
+class TestTeamHelfer(unittest.TestCase):
+    def test_hilfsfunktionen(self):
+        sys.modules.setdefault("fm_herdr", lade("fm_herdr.py", "fm_herdr"))
+        ft = lade("fm-team.py", "fm_team")
+        self.assertEqual(ft.linux_pfad(r"C:\Users\n\AppData\Local\Temp\a.json"), "/mnt/c/Users/n/AppData/Local/Temp/a.json")
+        self.assertEqual(ft.befehl_aus(["wsl.exe", "-d", "Ubuntu", "--", "bash", "-l", "x"]), ["bash", "-l", "x"])
+        p = [{"type": "pane", "label": str(i)} for i in range(3)]
+        baum = ft.reihe(p)
+        self.assertEqual([x["label"] for x in ft.labels_der_reihenfolge(baum)], ["0", "1", "2"])
+        self.assertAlmostEqual(baum["ratio"], 1 / 3, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

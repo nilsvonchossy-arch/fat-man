@@ -1,0 +1,11 @@
+# Netz-Liste fuer Antigravity-Rollen (agy) - fm-netzliste.py. Ein Name je Zeile, ".domain" = alle Unternamen.
+# Nur Port 443, keine IP-Adressen. Erweitern nur mit Begruendung (Beleg aus netz.log), R-016.
+cloudcode-pa.googleapis.com
+daily-cloudcode-pa.googleapis.com     # agy: Modellanfragen und Kontopruefung (loadCodeAssist), Beleg netz.log 2026-11-19
+generativelanguage.googleapis.com
+oauth2.googleapis.com
+www.googleapis.com
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org
+# play.googleapis.com bleibt gesperrt: nur Nutzungsstatistik (agy laeuft ohne)

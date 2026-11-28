@@ -3,8 +3,8 @@
   Legt ein neues Projekt aus der Rollenbibliothek an: Produkt-Repo + Steuerordner, Schutz-Hook, gepinnte Bibliotheksversion.
 
 .BEISPIEL
-  C:\dev\agent-bibliothek\werkzeuge\neues-projekt.ps1 -Name mein-projekt
-  C:\dev\agent-bibliothek\werkzeuge\neues-projekt.ps1 -Name mein-projekt -Art python -Version 1.0.0
+  <fat-man>\werkzeuge\neues-projekt.ps1 -Name mein-projekt
+  <fat-man>\werkzeuge\neues-projekt.ps1 -Name mein-projekt -Art python -Version 1.0.0
 
 .ERGEBNIS
   <Wurzel>\<Name>          Git-Repo (main) mit CLAUDE.md, docs/agenten/projektbrief.md, .claude/settings.json (Schutz-Hook)
@@ -21,7 +21,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Bibliothek = 'C:\dev\agent-bibliothek'
+# Eigener Ordner (Fat Man): aus dem Skriptpfad abgeleitet, keine festen Pfade
+$Bibliothek = Split-Path -Parent $PSScriptRoot
 $Repo = Join-Path $Wurzel $Name
 $Steuer = Join-Path $Wurzel ($Name + '-control')
 $Datum = Get-Date -Format 'yyyy-MM-dd'
@@ -88,4 +89,4 @@ Write-Host "Projekt angelegt:"
 Write-Host "  Repo:        $Repo"
 Write-Host "  Steuerordner: $Steuer"
 Write-Host "  Bibliothek:  $bibVersion (Pin: $Version)"
-Write-Host "Naechster Schritt: C:\dev\agent-bibliothek\werkzeuge\team-start.ps1 -Projekt $Name"
+Write-Host "Naechster Schritt: $(Join-Path $Bibliothek 'werkzeuge\team-start.ps1') -Projekt $Name"

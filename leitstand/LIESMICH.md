@@ -1,0 +1,23 @@
+# Fat Man Leitstand
+
+Lokale Oberfläche für Agenten-Teams (B.8/B.9). Läuft in Ubuntu, nur auf `127.0.0.1:4747`.
+
+## Starten (ohne Terminal)
+Doppelklick auf `werkzeuge\leitstand.cmd`. Ein kleines Fenster startet den Server, der Browser öffnet `http://localhost:4747`.
+
+## Stand (2026-11-19)
+- **U1 Teamübersicht:** Ampel mit Klartext, Sitzungen als Tafelzeilen (Rollen als Magnetschilder mit Zustand), „Was passiert gerade?“ je Rolle, „Wartet auf dich“, Kontingentringe je Konto (5-h-Fenster außen, Woche innen). Live per Server-Sent Events aus herdr (Sitzung `fatman`), `bruecke/team.json`, `bruecke/status.json`, `tasks.json`, `verbrauch/*/aktuell.json`.
+- **Assistent „Neue Sitzung“:** Projekt (auch neu, mit Projektart) → Vorlage (Klein/Standard/Groß, eigene speicherbar) → Rollen/Anzahl → Anbieter/Modell je Rolle (nur angemeldete Programme; Modelle aus den CLIs: Claude-Aliasse, Codex `models_cache.json`, Gemini (Antigravity) `agy models`; Konto 1 bis 23.11. gesperrt; „Gemini (Antigravity)“ optional, wählbar sobald `~/.gemini/antigravity-cli/antigravity-oauth-token` existiert und `agy models` Modelle liefert, Anmeldung per `werkzeuge\agy-anmelden.cmd`; die alte Gemini CLI erscheint nur, wenn sie angemeldet ist; Gemini-Verbrauch nicht messbar → vorsichtig hoch geschätzt, nur als unabhängiger Prüfer vorgeschlagen, wenn Codex fehlt; F6/F7 in `entscheidungen.md`) → Grenzen → Zusammenfassung → Start über `werkzeuge/team-start-wsl.ps1` (neu: `-Modelle`, `-OhneOrchestrator`, `-OhneFunk`). Grenzen landen in `<steuer>/grenzen.json`.
+- **Noch nicht (spätere Etappen):** Pause/Stopp (U5), Antworten auf Fragen mit sicherer Freigabe (U3/AP6), Auftragsbrett und Verlauf (U2), Tour/Glossar mit Bildern, Verbrauchsschätzung aus echten Messwerten (jetzt grobe Startwerte).
+- **Schutz:** nur `127.0.0.1`, fremder Host → 403, Schreibzugriffe nur mit Kopf `X-Fat-Man: 1`, CSP; `jub-trainer*` gesperrt (R-013); Anmeldedaten werden nie gelesen, nur ihr Vorhandensein geprüft.
+
+## Entwickeln und prüfen (Ubuntu, im Ordner `leitstand`)
+```bash
+npm run typecheck && npm test && npm run build && npm run e2e
+npm run demo        # Beispieldaten, Teamstart nur als Trockenlauf
+```
+Bildschirmfotos (Windows, Git-Bash, Server läuft z. B. mit `FM_DEMO=1 FM_PORT=4748`): `bash tests/fotos.sh http://localhost:4748/ fotos/u1`.
+
+Umgebungsvariablen: `FM_PORT` (4747), `FM_DEMO=1`, `FM_TROCKEN=1` (Teamstart nur `-NurAnzeigen`), `FM_PROJEKTE`, `FM_SITZUNG` (fatman), `FM_ZUSTAND` (~/.local/state/fat-man, eigene Vorlagen).
+
+Gestaltung: Richtung „Plantafel“ (`.impeccable/surfaces/`, `PRODUCT.md`), Entwurf `entwurf/index.html` (von Nils am 19.11. abgenommen).

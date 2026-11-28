@@ -1,0 +1,9 @@
+# Netz-Liste fuer Gemini-CLI-Rollen (fm-netzliste.py). Ein Name je Zeile, ".domain" = alle Unternamen.
+# Nur Port 443, keine IP-Adressen. Erweitern nur mit Begruendung (Beleg aus netz.log), R-016.
+cloudcode-pa.googleapis.com
+generativelanguage.googleapis.com
+oauth2.googleapis.com
+www.googleapis.com
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org

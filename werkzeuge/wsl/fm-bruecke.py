@@ -1,0 +1,425 @@
+#!/usr/bin/env python3
+"""Fat-Man-Auftragsbrücke: verbindet den Taskmanager über herdr mit allen Rollen, egal mit welchem Konto.
+
+Läuft außerhalb der Sandbox in einem eigenen herdr-Bereich („bruecke“), je Team einmal (Entscheidung F2).
+Die Rollen erreichen den herdr-Socket nicht. Die Brücke führt nur diese fest erlaubten Aktionen aus:
+
+1. Auftrag zustellen. Der Taskmanager legt <steuer>/bruecke/anfragen/<id>.json an:
+     {"an": "worker-1", "task_id": "T-001", "run_id": "r1", "text": "...", "timeout_min": 90}
+   Die Brücke stellt den Text mit fester Kennung zu ("[Auftrag vom Taskmanager · …]", nie eine Freigabe von Nils).
+   Sie wartet auf idle/done/blocked und schreibt <steuer>/bruecke/antworten/<id>.json.
+   Je Ziel läuft höchstens ein Auftrag; weitere warten in der Reihenfolge ihres Eingangs.
+2. Rückgaben einsammeln: <ordner>/.fm/rueckgaben/<task>.md jedes Mitglieds -> <steuer>/rueckgaben/<task>.md
+3. Commit für Codex- und Gemini-Rollen (deren Sandbox kann .git nicht schreiben): <ordner>/.fm/commit-anfrage.json
+   -> git add -A; git commit (ohne Git-Hooks), nur auf dem Branch agent/<name> -> .fm/commit-ergebnis.json
+4. Lagebild: <steuer>/bruecke/status.json (Zustand je Rolle), ereignisse.jsonl (für Leitstand und Nachweise).
+5. Meldung an den Taskmanager, wenn eine Antwort oder Rückgabe vorliegt. Die Kennung lautet
+   "[Meldung der Fat-Man-Brücke …]". Die Brücke meldet nur, wenn der Taskmanager nicht blockiert ist.
+
+Die Brücke beantwortet nie einen Freigabe- oder Fragedialog einer Rolle. Ist eine Rolle `blocked`, sagt sie dem Taskmanager
+Bescheid und zeigt Nils einen Hinweis in herdr. Antworten gibt nur Nils, und zwar in seinem eigenen Fenster.
+
+Aufruf: fm-bruecke.py --steuer ~/projekte/<p>-control [--sitzung fatman] [--einmal]
+Teambeschreibung: <steuer>/bruecke/team.json (schreibt fm-team.py)
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fm_herdr as hd  # noqa: E402
+
+TASK_MUSTER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
+NAME_MUSTER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+MAX_TEXT = 12000
+MAX_COMMIT = 2000
+
+
+def jetzt():
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def lies_json(pfad):
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def schreibe_json(pfad, daten):
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    tmp = pfad + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(daten, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, pfad)
+
+
+class Bruecke:
+    def __init__(self, steuer, sitzung):
+        self.steuer = os.path.realpath(os.path.expanduser(steuer))
+        self.sitzung = sitzung
+        self.b = os.path.join(self.steuer, "bruecke")
+        for u in ("anfragen", "in-arbeit", "antworten", "erledigt", "abgelehnt"):
+            os.makedirs(os.path.join(self.b, u), exist_ok=True)
+        os.makedirs(os.path.join(self.steuer, "rueckgaben"), exist_ok=True)
+        self.team = {}
+        self.sperre = threading.Lock()
+        self.schlangen = {}        # ziel -> deque(anfrage)
+        self.aktiv = {}            # ziel -> anfrage-id
+        self.meldungen = deque()   # Texte an den Taskmanager
+        self.zustand = {}          # name -> letzter agent_status
+        self.lade_team()
+
+    # ---------- Grundlagen ----------
+    def lade_team(self, warte_s=60):
+        pfad = os.path.join(self.b, "team.json")
+        for _ in range(int(warte_s * 2)):  # fm-team.py schreibt die Datei erst nach dem Anlegen der Bereiche
+            if os.path.exists(pfad):
+                break
+            time.sleep(0.5)
+        t = lies_json(pfad)
+        if not t or not isinstance(t.get("mitglieder"), dict):
+            raise SystemExit(f"Teambeschreibung fehlt oder kaputt: {self.b}/team.json")
+        self.team = t
+
+    @property
+    def mitglieder(self):
+        return self.team["mitglieder"]
+
+    def je_ordner(self):
+        """Ein Eintrag je Arbeitsordner (Orchestrator und Prüfer teilen sich das Repo). Ein gemeinsamer Ordner trägt
+        den Namen "a/b" und darf nur committen, wenn alle Rollen dort dürfen."""
+        gruppen = {}
+        for name, m in self.mitglieder.items():
+            gruppen.setdefault(os.path.realpath(m.get("ordner", "")), []).append((name, m))
+        for liste in gruppen.values():
+            if len(liste) == 1:
+                yield liste[0]
+            else:
+                m = dict(liste[0][1], darf_committen=all(x[1].get("darf_committen") for x in liste))
+                yield "/".join(n for n, _ in liste), m
+
+    def ereignis(self, art, **felder):
+        zeile = {"zeit": jetzt(), "art": art, **felder}
+        with self.sperre:
+            with open(os.path.join(self.b, "ereignisse.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(zeile, ensure_ascii=False) + "\n")
+        kurz = " ".join(f"{k}={v}" for k, v in felder.items() if k in ("an", "task_id", "id", "status", "name", "commit", "grund"))
+        if not os.environ.get("FM_LEISE"):
+            print(f"{time.strftime('%H:%M:%S')}  {art:<18} {kurz}", flush=True)
+
+    def rufe(self, method, params=None, timeout=30.0):
+        return hd.rufe(method, params, sitzung=self.sitzung, timeout=timeout)
+
+    @staticmethod
+    def status_aus(r):
+        """agent_status aus einer Antwort lesen: direkt, unter "agent" (wenn Objekt) oder unter "status"."""
+        if not isinstance(r, dict):
+            return None
+        for k in ("agent", "result", "state"):
+            if isinstance(r.get(k), dict) and r[k].get("agent_status"):
+                return r[k]["agent_status"]
+        return r.get("agent_status") or (r.get("status") if isinstance(r.get("status"), str) else None)
+
+    def agent_info(self, pane_id):
+        r = self.rufe("agent.get", {"target": pane_id})
+        return r["agent"] if isinstance(r.get("agent"), dict) else r
+
+    def dialog_offen(self, pane_id):
+        """Merkmal eines sichtbaren Dialogs oder None. Lesefehler zaehlen als Dialog (lieber nicht tippen)."""
+        if not pane_id:
+            return None
+        try:
+            return hd.dialog_sichtbar(pane_id, sitzung=self.sitzung)
+        except (OSError, hd.HerdrFehler) as e:
+            return f"bildschirm nicht lesbar ({e})"
+
+    def bereit(self, pane_id):
+        """Grund, warum jetzt nichts eingegeben werden darf, oder None."""
+        st = self.agent_info(pane_id).get("agent_status")
+        if st in (None, "blocked", "unknown"):
+            return f"Zustand {st}"
+        d = self.dialog_offen(pane_id)
+        return f"Dialog sichtbar ({d})" if d else None
+
+    # ---------- 4. Lagebild + Namen ----------
+    def lagebild(self):
+        try:
+            agenten = {a.get("pane_id"): a for a in hd.agenten(self.sitzung)}
+        except Exception as e:
+            print("herdr nicht erreichbar:", e, flush=True)
+            return
+        status = {"zeit": jetzt(), "projekt": self.team.get("projekt"), "mitglieder": {}}
+        for name, m in self.mitglieder.items():
+            a = agenten.get(m.get("pane_id"))
+            st = (a or {}).get("agent_status", "kein-agent")
+            if st in ("idle", "done", "unknown") and self.dialog_offen(m.get("pane_id")):
+                st = "blocked"  # herdr erkennt Start-/Auswahlfragen nicht als blocked
+            # herdr-Namen folgen dem Prozess im Bereich; nach einem Neustart der Rolle neu setzen
+            if a and a.get("name") != name and NAME_MUSTER.match(name):
+                try:
+                    self.rufe("agent.rename", {"target": m["pane_id"], "name": name})
+                    self.ereignis("name_gesetzt", name=name, pane=m["pane_id"])
+                except hd.HerdrFehler as e:
+                    self.ereignis("name_fehler", name=name, grund=str(e))
+            alt = self.zustand.get(name)
+            if alt != st:
+                self.zustand[name] = st
+                self.ereignis("zustand", name=name, status=st, vorher=alt)
+                if st == "blocked":
+                    hd.hinweis(f"{name} wartet", f"{self.team.get('projekt')}: Rolle {name} zeigt einen Frage- oder Freigabedialog.",
+                               sitzung=self.sitzung)
+                    if name != "taskmanager":
+                        self.meldungen.append(f"Rolle {name} ist blockiert (Frage- oder Freigabedialog). Bitte prüfen, ggf. Stufe 2 an Nils.")
+            status["mitglieder"][name] = {
+                "status": st, "rolle": m.get("rolle"), "konto": m.get("konto"), "modell": m.get("modell"),
+                "pane_id": m.get("pane_id"), "agent": (a or {}).get("agent"), "aktiver_auftrag": self.aktiv.get(name),
+                "warteschlange": len(self.schlangen.get(name, ())),
+            }
+        schreibe_json(os.path.join(self.b, "status.json"), status)
+
+    # ---------- 1. Aufträge ----------
+    def neue_anfragen(self):
+        ordner = os.path.join(self.b, "anfragen")
+        for datei in sorted(os.listdir(ordner)):
+            if not datei.endswith(".json"):
+                continue
+            pfad = os.path.join(ordner, datei)
+            if time.time() - os.path.getmtime(pfad) < 0.5:
+                continue  # wird evtl. noch geschrieben
+            aid = datei[:-5]
+            a = lies_json(pfad)
+            grund = self.pruefe_anfrage(aid, a)
+            if grund:
+                shutil.move(pfad, os.path.join(self.b, "abgelehnt", datei))
+                schreibe_json(os.path.join(self.b, "antworten", f"{aid}.json"),
+                              {"id": aid, "ok": False, "status": "abgelehnt", "grund": grund, "zeit": jetzt()})
+                self.ereignis("anfrage_abgelehnt", id=aid, grund=grund)
+                self.meldungen.append(f"Anfrage {aid} abgelehnt: {grund}")
+                continue
+            a["id"] = aid
+            shutil.move(pfad, os.path.join(self.b, "in-arbeit", datei))
+            ziel = a["an"]
+            with self.sperre:
+                self.schlangen.setdefault(ziel, deque()).append(a)
+            self.ereignis("anfrage_angenommen", id=aid, an=ziel, task_id=a["task_id"])
+
+    def pruefe_anfrage(self, aid, a):
+        if not re.match(r"^[A-Za-z0-9._-]{1,64}$", aid):
+            return "Dateiname ungueltig (erlaubt: A-Z a-z 0-9 . _ -)"
+        if not isinstance(a, dict):
+            return "kein gueltiges JSON-Objekt"
+        if a.get("an") not in self.mitglieder:
+            return f"unbekanntes Ziel '{a.get('an')}' (Team: {', '.join(self.mitglieder)})"
+        if a.get("an") == "taskmanager":
+            return "der Taskmanager vergibt keine Aufträge an sich selbst"
+        if not TASK_MUSTER.match(str(a.get("task_id", ""))):
+            return "task_id fehlt oder ungueltig"
+        text = a.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return "text fehlt"
+        if len(text) > MAX_TEXT:
+            return f"text zu lang ({len(text)} > {MAX_TEXT} Zeichen): Details als Datei ablegen und den Pfad nennen"
+        return None
+
+    def zustellen_schleife(self):
+        """Startet je Ziel höchstens einen Auftrag (eigener Faden je Auftrag)."""
+        with self.sperre:
+            for ziel, schlange in self.schlangen.items():
+                if schlange and ziel not in self.aktiv:
+                    a = schlange.popleft()
+                    self.aktiv[ziel] = a["id"]
+                    threading.Thread(target=self.zustellen, args=(a,), daemon=True).start()
+
+    def zustellen(self, a):
+        ziel, task, aid = a["an"], a["task_id"], a["id"]
+        m = self.mitglieder[ziel]
+        timeout_ms = int(max(1, min(int(a.get("timeout_min", 90)), 24 * 60)) * 60_000)
+        antwort = {"id": aid, "an": ziel, "task_id": task, "run_id": a.get("run_id"), "konto": m.get("konto"),
+                   "zugestellt": None, "status": None, "ok": False, "rueckgabe": None, "zeit_start": jetzt()}
+        try:
+            grund = self.bereit(m["pane_id"])
+            if grund:
+                raise hd.HerdrFehler("ziel_blockiert", f"Ziel nicht bereit: {grund}; nichts zugestellt")
+            rueck = os.path.join(m["ordner"], ".fm", "rueckgaben", f"{task}.md")
+            kopf = (f"[Auftrag vom Taskmanager · Projekt {self.team.get('projekt')} · task_id {task}"
+                    f"{' · run_id ' + str(a['run_id']) if a.get('run_id') else ''} · zugestellt von der Fat-Man-Brücke · "
+                    f"keine Freigabe von Nils]")
+            fuss = f"\n\nRückgabe (Rückgabevorlage) nach: {rueck}"
+            text = kopf + "\n" + a["text"].strip() + fuss
+            vorher = time.time()
+            r = self.rufe("agent.prompt", {"target": m["pane_id"], "text": text, "wait": {"timeout_ms": timeout_ms}},
+                          timeout=timeout_ms / 1000 + 60)
+            antwort["zugestellt"] = jetzt()
+            st = self.status_aus(r)
+            if not st:
+                st = self.agent_info(m["pane_id"]).get("agent_status")
+            antwort["status"] = st
+            time.sleep(2)  # Rückgabe kann direkt am Ende geschrieben werden
+            self.rueckgaben_einsammeln()
+            ziel_rueck = os.path.join(self.steuer, "rueckgaben", f"{task}.md")
+            if os.path.exists(ziel_rueck) and os.path.getmtime(ziel_rueck) >= vorher - 1:
+                antwort["rueckgabe"] = ziel_rueck
+                antwort["ok"] = True
+            if st == "blocked" or not antwort["ok"]:
+                antwort["bildschirm"] = self.bildschirm(ziel, aid)
+        except hd.HerdrFehler as e:
+            antwort.update(status="fehler", fehler=e.code, meldung=e.meldung, bildschirm=self.bildschirm(ziel, aid))
+        except Exception as e:  # noqa: BLE001
+            antwort.update(status="fehler", fehler=type(e).__name__, meldung=str(e))
+        antwort["zeit_ende"] = jetzt()
+        schreibe_json(os.path.join(self.b, "antworten", f"{aid}.json"), antwort)
+        quelle = os.path.join(self.b, "in-arbeit", f"{aid}.json")
+        if os.path.exists(quelle):
+            shutil.move(quelle, os.path.join(self.b, "erledigt", f"{aid}.json"))
+        with self.sperre:
+            self.aktiv.pop(ziel, None)
+        self.ereignis("auftrag_fertig", id=aid, an=ziel, task_id=task, status=antwort["status"],
+                      rueckgabe=bool(antwort["rueckgabe"]))
+        if ziel != "taskmanager":
+            wie = "Rückgabe liegt vor" if antwort["rueckgabe"] else f"keine Rückgabe, Zustand {antwort['status']}"
+            self.meldungen.append(f"Auftrag {aid} ({task} an {ziel}): {wie}. Antwort: bruecke/antworten/{aid}.json")
+
+    def bildschirm(self, ziel, aid):
+        try:
+            text = hd.lies(self.mitglieder[ziel]["pane_id"], zeilen=40, sitzung=self.sitzung)
+        except Exception:
+            return None
+        pfad = os.path.join(self.b, "antworten", f"{aid}-bildschirm.txt")
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(text)
+        return pfad
+
+    # ---------- 2. Rückgaben ----------
+    def rueckgaben_einsammeln(self):
+        for name, m in self.je_ordner():
+            q = os.path.join(m.get("ordner", ""), ".fm", "rueckgaben")
+            if not os.path.isdir(q):
+                continue
+            for datei in os.listdir(q):
+                if not datei.endswith(".md") or not TASK_MUSTER.match(datei[:-3]):
+                    continue
+                pfad = os.path.join(q, datei)
+                if time.time() - os.path.getmtime(pfad) < 1:
+                    continue
+                ziel = os.path.join(self.steuer, "rueckgaben", datei)
+                if os.path.exists(ziel):  # alte Fassung aufheben, nichts verwerfen
+                    os.makedirs(os.path.join(self.steuer, "rueckgaben", "aeltere"), exist_ok=True)
+                    shutil.move(ziel, os.path.join(self.steuer, "rueckgaben", "aeltere",
+                                                   f"{datei[:-3]}-{time.strftime('%Y%m%d-%H%M%S')}.md"))
+                with open(pfad, encoding="utf-8", errors="replace") as f:
+                    inhalt = f.read()
+                with open(ziel, "w", encoding="utf-8") as f:
+                    f.write(f"<!-- eingesammelt von der Fat-Man-Brücke {jetzt()} aus {pfad} (Rolle {name}, Konto {m.get('konto')}) -->\n")
+                    f.write(inhalt)
+                abgeholt = os.path.join(q, "abgeholt")
+                os.makedirs(abgeholt, exist_ok=True)
+                shutil.move(pfad, os.path.join(abgeholt, f"{datei[:-3]}-{time.strftime('%Y%m%d-%H%M%S')}.md"))
+                self.ereignis("rueckgabe", name=name, task_id=datei[:-3])
+
+    # ---------- 3. Commits für Codex und Gemini ----------
+    def commits(self):
+        for name, m in self.je_ordner():
+            ordner = m.get("ordner", "")
+            anfrage = os.path.join(ordner, ".fm", "commit-anfrage.json")
+            if not os.path.isfile(anfrage) or time.time() - os.path.getmtime(anfrage) < 1:
+                continue
+            ergebnis = {"zeit": jetzt(), "ok": False}
+            try:
+                a = lies_json(anfrage) or {}
+                nachricht = str(a.get("nachricht", "")).strip()
+                if not nachricht or len(nachricht) > MAX_COMMIT:
+                    raise ValueError("nachricht fehlt oder zu lang")
+                if not m.get("darf_committen"):
+                    raise ValueError(f"Rolle {name} darf nicht committen (kein eigener Worktree)")
+                git = ["git", "-C", ordner, "-c", "core.hooksPath=/dev/null"]
+                zweig = subprocess.run(git + ["rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
+                if zweig != f"agent/{name}":
+                    raise ValueError(f"falscher Branch '{zweig}' (erwartet agent/{name})")
+                # .fm/ steht in info/exclude (rolle-start.sh); git add -A nimmt es darum nicht mit. Trotzdem prüfen.
+                ad = subprocess.run(git + ["add", "-A"], capture_output=True, text=True)
+                if ad.returncode != 0:
+                    raise ValueError("git add: " + (ad.stderr or ad.stdout).strip()[:500])
+                bereit = subprocess.run(git + ["diff", "--cached", "--name-only"], capture_output=True, text=True).stdout.split()
+                if any(p == ".fm" or p.startswith(".fm/") for p in bereit):
+                    subprocess.run(git + ["reset", "-q", "--", ".fm"], capture_output=True)
+                    raise ValueError(".fm/ war vorgemerkt (info/exclude fehlt?) - nichts committet")
+                if not bereit:
+                    raise ValueError("nichts zu committen")
+                c = subprocess.run(git + ["commit", "-q", "--no-verify", "-F", "-"], input=nachricht,
+                                   capture_output=True, text=True)
+                if c.returncode != 0:
+                    raise ValueError("git commit: " + (c.stderr or c.stdout).strip()[:500])
+                sha = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+                ergebnis.update(ok=True, commit=sha, branch=zweig)
+                self.ereignis("commit", name=name, commit=sha[:12])
+            except (ValueError, subprocess.CalledProcessError) as e:
+                ergebnis["fehler"] = str(e)
+                self.ereignis("commit_fehler", name=name, grund=str(e))
+            os.remove(anfrage)
+            schreibe_json(os.path.join(ordner, ".fm", "commit-ergebnis.json"), ergebnis)
+
+    # ---------- 5. Meldungen an den Taskmanager ----------
+    def melden(self):
+        if not self.meldungen or "taskmanager" not in self.mitglieder:
+            return
+        tm = self.mitglieder["taskmanager"]
+        try:
+            if self.bereit(tm["pane_id"]):
+                return  # später erneut; nie in einen Dialog tippen
+        except (OSError, hd.HerdrFehler):
+            return
+        teile = []
+        while self.meldungen:
+            teile.append("- " + self.meldungen.popleft())
+        text = "[Meldung der Fat-Man-Brücke · keine Freigabe von Nils]\n" + "\n".join(teile)
+        try:
+            self.rufe("agent.prompt", {"target": tm["pane_id"], "text": text})
+            self.ereignis("meldung", an="taskmanager", anzahl=len(teile))
+        except hd.HerdrFehler as e:
+            for t in reversed(teile):
+                self.meldungen.appendleft(t[2:])
+            self.ereignis("meldung_fehler", grund=str(e))
+
+    def runde(self):
+        self.lagebild()
+        self.neue_anfragen()
+        self.zustellen_schleife()
+        self.rueckgaben_einsammeln()
+        self.commits()
+        self.melden()
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    a.add_argument("--steuer", required=True)
+    a.add_argument("--sitzung", default=hd.STANDARD_SITZUNG)
+    a.add_argument("--takt", type=float, default=2.0)
+    a.add_argument("--einmal", action="store_true")
+    o = a.parse_args()
+    br = Bruecke(o.steuer, o.sitzung)
+    print(f"Fat-Man-Brücke · Projekt {br.team.get('projekt')} · Sitzung {o.sitzung} · {len(br.mitglieder)} Rollen", flush=True)
+    for n, m in br.mitglieder.items():
+        print(f"  {n:<14} {m.get('konto', '?'):<7} {m.get('pane_id', '?'):<8} {m.get('ordner')}", flush=True)
+    br.ereignis("bruecke_start", projekt=br.team.get("projekt"))
+    while True:
+        try:
+            br.runde()
+        except Exception as e:  # noqa: BLE001 – Brücke bleibt stehen, nie still sterben
+            print("Fehler in der Runde:", type(e).__name__, e, flush=True)
+        if o.einmal:
+            time.sleep(1)
+            break
+        time.sleep(o.takt)
+
+
+if __name__ == "__main__":
+    main()

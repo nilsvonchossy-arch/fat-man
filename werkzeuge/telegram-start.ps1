@@ -4,8 +4,8 @@
   Das Plugin ist global aus und nur im Ordner C:\dev\agent-funk eingeschaltet (.claude\settings.local.json),
   weil Telegram nur einen Empfaenger pro Bot erlaubt. Die Sitzung darf den Steuerordner des Projekts lesen (--add-dir).
 .BEISPIEL
-  C:\dev\agent-bibliothek\werkzeuge\telegram-start.cmd
-  C:\dev\agent-bibliothek\werkzeuge\telegram-start.cmd -Projektordner C:\dev\mein-projekt-control
+  <fat-man>\werkzeuge\telegram-start.cmd
+  <fat-man>\werkzeuge\telegram-start.cmd -Projektordner C:\dev\mein-projekt-control
 #>
 [CmdletBinding()]
 param(
@@ -15,7 +15,8 @@ param(
   [switch]$Innen   # intern: laeuft im WezTerm-Fenster
 )
 $ErrorActionPreference = 'Stop'
-$Bibliothek = 'C:\dev\agent-bibliothek'
+# Eigener Ordner (Fat Man): aus dem Skriptpfad abgeleitet, keine festen Pfade
+$Bibliothek = Split-Path -Parent $PSScriptRoot
 
 # Umgebung einer startenden Claude-Sitzung nicht vererben; Bun in den PATH
 if ($env:CLAUDECODE -or $env:CLAUDE_CODE_CHILD_SESSION) {

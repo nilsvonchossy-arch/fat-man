@@ -1,0 +1,82 @@
+// Gemeinsame Datentypen für Server und Oberfläche (nur Typen, werden beim Ausführen entfernt).
+
+export type RollenArt = 'orchestrator' | 'taskmanager' | 'worker' | 'pruefer' | 'tester';
+/** agy = Gemini über die Antigravity CLI (Google-Konto); gemini = Gemini CLI (für private Konten von Google eingestellt). */
+export type KontoId = 'konto1' | 'konto2' | 'codex' | 'agy' | 'gemini';
+/** Zustand einer Rolle aus Sicht von Nils (abgeleitet aus herdr/Brücke). */
+export type RollenZustand = 'arbeitet' | 'wartet' | 'fragt' | 'pause' | 'aus' | 'unbekannt';
+export type SitzungsZustand = 'laeuft' | 'wartet' | 'pausiert' | 'steht';
+
+export interface Mitglied {
+  name: string;          // z. B. worker-1
+  rolle: RollenArt;
+  konto: KontoId;
+  modell: string | null; // Modell-Kennung wie an die CLI übergeben (opus, gpt-6.2-sol …); null = Standard der Rolle
+  zustand: RollenZustand;
+  was: string;           // Klartextzeile „Was passiert gerade?“
+}
+
+export interface Sitzung {
+  projekt: string;
+  seit: string | null;   // ISO-Zeit des Teamstarts
+  zustand: SitzungsZustand;
+  fertig: number;        // erledigte Aufträge laut Register
+  gesamt: number;
+  team: Mitglied[];
+}
+
+export interface Frage {
+  id: string;
+  projekt: string;
+  von: string;           // Rollenname
+  text: string;
+}
+
+export interface Modell { id: string; name: string }
+
+export interface Konto {
+  id: KontoId;
+  name: string;
+  kurz: string;
+  anbieter: 'claude' | 'codex' | 'gemini';
+  bereit: boolean;
+  grund?: string;        // warum nicht wählbar
+  anmelden?: boolean;    // Hinweis „Anmelden“ zeigen
+  anleitung?: string;    // wie man sich anmeldet (kurz, z. B. Doppelklick auf …)
+  modelle: Modell[];
+  fuenfStunden: number | null;
+  woche: number | null;
+  fuenfReset: number | null; // Unix-Sekunden
+  geschaetzt: boolean;
+}
+
+export interface Lage {
+  zeit: string;
+  herdr: boolean;        // herdr-Sitzung erreichbar
+  demo: boolean;
+  sitzungen: Sitzung[];
+  fragen: Frage[];
+  konten: Konto[];
+}
+
+export interface Projekt { name: string; zustand: string }
+
+export type Rollenzahl = Record<RollenArt, number>;
+
+export interface Zuordnung { konto: KontoId; modell: string }
+
+export interface Vorlage { id: string; name: string; text: string; rollen: Rollenzahl; eigene?: boolean }
+
+export interface Plan {
+  projekt: string;
+  neu: boolean;
+  art: 'node' | 'python' | 'web' | 'allgemein';
+  vorlage: string;
+  rollen: Rollenzahl;
+  zuordnung: Record<string, Zuordnung>;
+  grenze5: number;       // keine neuen Aufträge ab x % im 5-h-Fenster
+  grenzeWoche: number;   // Stufe 2 ab x % der Woche
+  telegram: boolean;
+}
+
+export interface StartErgebnis { ok: boolean; trocken: boolean; schritte: string[]; ausgabe: string; fehler?: string }

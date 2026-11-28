@@ -1,4 +1,6 @@
-# agent-bibliothek – Nils' Rollenbibliothek für Agententeams
+# Fat Man – Nils' Agenten-Entwicklungssystem (Umbau aus Little Boy)
+
+> Fat Man ist der Umbau-Arbeitsstand (Ordner `C:\dev\fat-man`). Little Boy (`C:\dev\agent-bibliothek`) bleibt eingefroren. Alle Werkzeuge leiten ihren Ordner aus dem eigenen Skriptpfad ab. Auftrag: `docs/FAT-MAN-AUFTRAG.md`.
 
 Einzige Quelle der Rollen, Fähigkeiten und allgemeinen Regeln. Projektunabhängig: hier stehen keine Projektnamen, Pfade echter Projekte oder Inhalte. Projekterfahrungen kommen nur mit Nils' Zustimmung und als verallgemeinerte Regel hierher.
 
@@ -23,7 +25,7 @@ orchestrator · taskmanager · developer · reviewer · tester · integrator · 
 Installation (einmalig, nur mit Nils' Freigabe, in einer Claude-Code-Sitzung):
 
 ```
-/plugin marketplace add C:\dev\agent-bibliothek
+/plugin marketplace add C:\dev\fat-man
 /plugin install rollen@nils-agenten
 ```
 

@@ -4,4 +4,5 @@ if "%~1"=="" (
   echo Aufruf: neues-projekt-wsl ^<name^> [art] [version]
   exit /b 1
 )
-wsl.exe -d Ubuntu -- bash /mnt/c/dev/agent-bibliothek/werkzeuge/wsl/neues-projekt.sh %*
+rem Ubuntu startet im eigenen Skriptordner (Fat Man, kein fester Pfad); neues-projekt.sh leitet den Ordner selbst ab
+wsl.exe -d Ubuntu --cd "%~dp0wsl" -- bash ./neues-projekt.sh %*

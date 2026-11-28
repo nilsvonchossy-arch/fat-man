@@ -4,7 +4,7 @@
 # Projekte fuer Dauerlaeufe liegen im Linux-Dateisystem: Schreiben nach /mnt/** ist im Dauerlauf gesperrt.
 set -euo pipefail
 NAME="${1:-}"; ART="${2:-allgemein}"; VERSION="${3:-dev}"
-BIB=/mnt/c/dev/agent-bibliothek
+BIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"  # eigener Ordner (Fat Man), aus dem Skriptpfad
 [[ "$NAME" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || { echo "Name ungueltig (a-z, 0-9, -): '$NAME'"; exit 1; }
 case "$ART" in web|python|node|allgemein) ;; *) echo "Art ungueltig: $ART"; exit 1 ;; esac
 WURZEL="$HOME/projekte"; REPO="$WURZEL/$NAME"; STEUER="$WURZEL/$NAME-control"
@@ -64,4 +64,5 @@ echo "Projekt angelegt (Ubuntu):"
 echo "  Repo:         $REPO"
 echo "  Steuerordner: $STEUER"
 echo "  Bibliothek:   $BIBVER (Pin: $VERSION)"
-echo "Naechster Schritt (Windows): C:\\dev\\agent-bibliothek\\werkzeuge\\team-start-wsl.cmd $NAME"
+WINBIB=$(wslpath -w "$BIB" 2>/dev/null || echo "$BIB")
+echo "Naechster Schritt (Windows): $WINBIB\\werkzeuge\\team-start-wsl.cmd $NAME"

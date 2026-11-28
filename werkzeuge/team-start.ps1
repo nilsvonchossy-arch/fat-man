@@ -3,9 +3,9 @@
   Startet ein Agententeam fuer ein Projekt im Terminal: oben Orchestrator | Taskmanager, unten Worker (+ optional Pruefer).
 
 .BEISPIEL
-  C:\dev\agent-bibliothek\werkzeuge\team-start.ps1 -Projekt agent-demo
-  C:\dev\agent-bibliothek\werkzeuge\team-start.ps1 -Projekt mein-projekt -Worker 3 -Pruefer
-  C:\dev\agent-bibliothek\werkzeuge\team-start.ps1 -Projekt mein-projekt -NurAnzeigen
+  <fat-man>\werkzeuge\team-start.ps1 -Projekt agent-demo
+  <fat-man>\werkzeuge\team-start.ps1 -Projekt mein-projekt -Worker 3 -Pruefer
+  <fat-man>\werkzeuge\team-start.ps1 -Projekt mein-projekt -NurAnzeigen
 
 .HINWEISE
   - Projekt-Repo: <Wurzel>\<Projekt>, Steuerordner: <Wurzel>\<Projekt>-control (Vorlage: neues-projekt.ps1).
@@ -26,7 +26,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Bibliothek = 'C:\dev\agent-bibliothek'
+# Eigener Ordner (Fat Man): aus dem Skriptpfad abgeleitet, keine festen Pfade
+$Bibliothek = Split-Path -Parent $PSScriptRoot
 $Repo = Join-Path $Wurzel $Projekt
 $Steuer = Join-Path $Wurzel ($Projekt + '-control')
 

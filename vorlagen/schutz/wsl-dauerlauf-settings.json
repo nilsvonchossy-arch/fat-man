@@ -17,7 +17,12 @@
         "~/.aws",
         "~/.config/gh",
         "~/.git-credentials",
-        "/mnt/c/dev/agent-training-geheim"
+        "/mnt/c/dev/agent-training-geheim",
+        "/mnt/c/Users",
+        "~/.claude/.credentials.json",
+        "~/.claude-konto2",
+        "~/.codex",
+        "~/.config/herdr"
       ]
     }
   },
@@ -32,12 +37,20 @@
       "Read(~/.ssh/**)",
       "Read(//mnt/c/dev/agent-training-geheim/**)",
       "Read(**/.env)",
+      "Read(//mnt/c/Users/**)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.claude-konto2/**)",
+      "Read(~/.codex/**)",
       "Edit(**/.env)",
+      "Edit(~/.claude-konto2/**)",
+      "Edit(~/.codex/**)",
+      "Edit(~/.config/herdr/**)",
       "Edit(//mnt/**)",
       "Edit(~/.bashrc)",
       "Edit(~/.profile)",
       "Edit(~/.claude/**)",
-      "Edit(~/.ssh/**)"
+      "Edit(~/.ssh/**)",
+      "Edit(~/.local/state/fat-man/**)"
     ]
   },
   "hooks": {
@@ -45,12 +58,12 @@
       {
         "matcher": "Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "python3 /mnt/c/dev/agent-bibliothek/vorlagen/schutz/nur-im-projekt.py" }
+          { "type": "command", "command": "python3 {{FATMAN_LINUX}}/vorlagen/schutz/nur-im-projekt.py" }
         ]
       }
     ]
   },
-  "statusLine": { "type": "command", "command": "python3 /mnt/c/dev/agent-bibliothek/werkzeuge/wsl/verbrauch-zeile.py" },
+  "statusLine": { "type": "command", "command": "python3 {{FATMAN_LINUX}}/werkzeuge/wsl/verbrauch-zeile.py" },
   "crossSessionInbound": "accept",
   "preferredNotifChannel": "terminal_bell"
 }
