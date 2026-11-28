@@ -31,6 +31,7 @@ done
 pruefe "keine festen agent-bibliothek-Pfade in Werkzeugen" bash -c "! grep -rn 'agent-bibliothek' $BIB/werkzeuge $BIB/vorlagen --include='*.sh' --include='*.ps1' --include='*.py' --include='*.json' --include='*.cmd' --include='*.lua' | grep -v 'Little Boy schreibt'"
 pruefe "Rollen aktuell (baue-rollen.js --pruefen)" node "$BIB/werkzeuge/baue-rollen.js" --pruefen
 pruefe "Unit-Tests (tests/wsl)" python3 -W error::ResourceWarning -m unittest discover -s "$BIB/tests/wsl"
+pruefe "Tray-Logik (tray/tests, AP9)" node --test "$BIB/tray/tests/"
 if command -v herdr >/dev/null; then pruefe "herdr-Version 0.9.5 (gepinnt)" bash -c "herdr --version | grep -q '0.9.5'"; fi
 echo
 if [ "$FEHLER" -eq 0 ]; then echo "Alles gruen."; else echo "$FEHLER Pruefung(en) fehlgeschlagen."; fi

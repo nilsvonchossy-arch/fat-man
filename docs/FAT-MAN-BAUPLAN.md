@@ -165,7 +165,11 @@ Aufwand geschätzt: T0 1 h · T1 1 h · T2 1–2 h · T3 3–4 h · T4 1 h.
 
 **Stand 2026-11-28:** T0 **PASS** (`evidence/FM-02-tray-probe.md`): Tray, Hinweis, `curl.exe`, `wsl.exe`, Alt+Shift+F gehen; `fetch` auf `127.0.0.1` ist aus der App blockiert → Variante B entfällt, der Leitstand bleibt unverändert.
 
-**Stand 2026-11-28:** T1 **PASS**: `GET /api/kurz` aus `kurzLage()` (`shared/logik.ts`, nutzt `ampel()`), liefert nur Ampel, Projektnamen und Zustände. Tests: 32 Unit (4 neu), 10 Browser (1 neu: lesbar ohne Herkunft; Herkunft `https://claude.ai`, fremder Host und POST abgelehnt). Nächster Schritt T2 (Entwurf).
+**Stand 2026-11-28:** T1 **PASS**: `GET /api/kurz` aus `kurzLage()` (`shared/logik.ts`, nutzt `ampel()`), liefert nur Ampel, Projektnamen und Zustände. Tests: 32 Unit (4 neu), 10 Browser (1 neu: lesbar ohne Herkunft; Herkunft `https://claude.ai`, fremder Host und POST abgelehnt). 
+
+**Stand 2026-11-28:** T2 **PASS**: Klickdummy `tray/entwurf/index.html` (Symbol mit Farbe + Form je Zustand, Menü, Hinweistexte, Fenster hell/dunkel, Einstellungen), Sichtabnahme Nils: „Passt so“. 
+
+**Stand 2026-11-28:** T3 **gebaut**: `tray/index.html` (Artefakt „Fat Man Tray“, nur Fähigkeit `desktop`, keine gemeinsamen Daten). Reine Logik im Block `<script id="logik">`: Zustand, Hinweise nur bei Wechsel, Menü, Ordnerprüfung, Befehls-Erlaubnisliste (`befehlErlaubt`), Symbol. Erkennt eine alte Leitstand-Fassung ohne `/api/kurz`. Tests: `tray/tests` 10/10 (`node --test`, in `pruefe-alles`), Browser mit nachgebautem Claude-Desktop 8/8 (`leitstand/tests/e2e/tray.spec.ts`, u. a. nur die zwei festen Befehle, kein Fehlalarm nach eigenem Beenden). Gefunden und behoben: ungültiger Ordner zeigte „gefunden“. Offen: Praxistest durch Nils (Installation, Neustart des Leitstands über den Tray, Kürzel, Links).
 
 ### 7.6 Risiken
 | Risiko | Folge | Gegenmaßnahme |

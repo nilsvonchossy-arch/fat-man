@@ -1,0 +1,403 @@
+<title>Fat Man Tray</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar", "notifications", "shortcuts"]}</script>
+<style>
+/* Layout: ein kleines Fenster (ca. 360 x 480) wie im abgenommenen Entwurf T2: Verbindung, Ampel, Sitzungen, ein Hauptknopf, Einstellungen als zweite Ansicht. */
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  --bg: #f6f7f9; --card: #ffffff; --line: #e1e4ea; --text: #171a21; --text-2: #4a5263; --text-3: #6a7282;
+  --ink: #171a21; --on-ink: #ffffff; --focus: #2f6fde;
+  --ok: #1d8a4c; --wait: #a86e00; --wait-strong: #f2a20c; --stop: #d23a3a; --idle: #9aa1ae;
+  --soft-ok: #e3f4ea; --soft-wait: #fdf1d8; --soft-stop: #fbe4e4; --soft-idle: #eceef2;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14171d; --card: #1b2028; --line: #2b313c; --text: #eef0f4; --text-2: #b6bdcb; --text-3: #9098aa;
+  --ink: #eef0f4; --on-ink: #14171d; --focus: #7fb0ff;
+  --ok: #4fd486; --wait: #ffc043; --wait-strong: #ffc043; --stop: #ff7b7b; --idle: #7d8597;
+  --soft-ok: rgba(79,212,134,.13); --soft-wait: rgba(255,192,67,.13); --soft-stop: rgba(255,123,123,.13); --soft-idle: rgba(125,133,151,.15); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14171d; --card: #1b2028; --line: #2b313c; --text: #eef0f4; --text-2: #b6bdcb; --text-3: #9098aa;
+  --ink: #eef0f4; --on-ink: #14171d; --focus: #7fb0ff;
+  --ok: #4fd486; --wait: #ffc043; --wait-strong: #ffc043; --stop: #ff7b7b; --idle: #7d8597;
+  --soft-ok: rgba(79,212,134,.13); --soft-wait: rgba(255,192,67,.13); --soft-stop: rgba(255,123,123,.13); --soft-idle: rgba(125,133,151,.15); color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+main { max-width: 440px; margin: 0 auto; padding-block: 16px 20px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 14px; }
+.kopf { display: flex; align-items: center; gap: 10px; }
+.kopf .marke { width: 28px; height: 28px; flex: none; }
+.kopf b { font: 650 16px/1.2 var(--font-display); }
+.verbunden { margin-left: auto; font-size: 12px; color: var(--text-3); text-align: right; }
+.ampel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; }
+.licht { grid-row: 1 / 3; width: 22px; height: 22px; border-radius: 50%; margin-top: 2px; position: relative; background: transparent; box-shadow: inset 0 0 0 3px var(--idle); }
+.ampel .titel { font: 650 16px/1.25 var(--font-display); letter-spacing: -0.005em; text-wrap: balance; }
+.ampel .satz { color: var(--text-2); font-size: 13px; }
+.ampel[data-z="laeuft"] .licht { background: var(--ok); box-shadow: none; }
+.ampel[data-z="wartet"] .licht { background: var(--wait-strong); box-shadow: none; }
+.ampel[data-z="steht"] .licht { background: var(--stop); box-shadow: none; border-radius: 5px; }
+.ampel[data-z="wartet"] .licht::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--wait-strong); opacity: .3; }
+@media (prefers-reduced-motion: no-preference) { .ampel[data-z="wartet"] .licht::after { animation: atmen 2.4s ease-in-out infinite; } .ampel, .sitz li { transition: background-color .2s ease, border-color .2s ease; } }
+@keyframes atmen { 0%, 100% { opacity: .15; transform: scale(.9); } 50% { opacity: .45; transform: scale(1.05); } }
+h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
+.sitz ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sitz li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); }
+.sitz .p { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; background: var(--soft-idle); color: var(--text-2); }
+.pill.laeuft { background: var(--soft-ok); color: var(--ok); } .pill.wartet { background: var(--soft-wait); color: var(--wait); } .pill.steht { background: var(--soft-stop); color: var(--stop); }
+.leer { color: var(--text-3); font-size: 13px; padding: 2px; margin: 0; }
+.aktionen { display: grid; gap: 8px; }
+.btn { font: 600 14px/1 var(--font); border-radius: 9px; min-height: 44px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; text-decoration: none; }
+.btn.haupt { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.btn:active { transform: scale(.97); transition: transform .1s ease-out; }
+.btn:disabled { opacity: .5; cursor: default; transform: none; }
+.btn kbd { font: 600 11px/1 var(--font); padding: 3px 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); opacity: .75; }
+.btn:focus-visible, .link:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hinweis { font-size: 12.5px; color: var(--text-2); background: var(--soft-wait); border-radius: 9px; padding: 9px 12px; margin: 0; }
+.fuss { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-3); }
+.fuss span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link { background: none; border: 0; padding: 6px 2px; font: 600 12.5px/1 var(--font); color: var(--text-2); cursor: pointer; }
+.feld { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.feld label, .zeile { display: flex; align-items: center; gap: 10px; }
+.feld small { color: var(--text-3); font-size: 12px; }
+.feld input[type="text"] { font: 13px/1.3 var(--mono); padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; min-width: 0; }
+.feld .status { margin-left: auto; font-size: 12px; font-weight: 600; }
+.feld .status.gut { color: var(--ok); } .feld .status.schlecht { color: var(--stop); }
+.schalter { margin-left: auto; appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--idle); position: relative; flex: none; cursor: pointer; transition: background-color .2s ease; }
+.schalter::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s cubic-bezier(.22,1,.36,1); }
+.schalter:checked { background: var(--ok); } .schalter:checked::after { transform: translateX(16px); }
+@media (prefers-reduced-motion: reduce) { .schalter, .schalter::after { transition: none; } }
+</style>
+
+<main>
+  <div class="kopf">
+    <span class="marke" id="marke" aria-hidden="true"></span>
+    <b>Fat Man</b>
+    <span class="verbunden" id="verbunden" aria-live="polite">Verbinde …</span>
+  </div>
+
+  <section id="start" aria-label="Zustand">
+    <div style="display:grid;gap:14px">
+      <div class="ampel" id="ampel" data-z="aus">
+        <span class="licht" aria-hidden="true"></span>
+        <div class="titel" id="titel">Einen Moment …</div>
+        <div class="satz" id="satz">Der Tray fragt den Leitstand.</div>
+      </div>
+      <p class="hinweis" id="meldung" hidden></p>
+      <div class="sitz" id="sitzBlock" hidden><h2>Sitzungen</h2><ul id="sitzListe"></ul><p class="leer" id="sitzLeer" hidden>Keine laufende Sitzung.</p></div>
+      <div class="aktionen">
+        <a class="btn haupt" id="oeffnen" href="http://localhost:4747" target="_blank" rel="noopener">Leitstand öffnen <kbd id="kbdHinweis">Alt+Shift+F</kbd></a>
+        <button class="btn haupt" id="starten" type="button" hidden>Leitstand starten</button>
+        <a class="btn" id="neu" href="http://localhost:4747/#neu/1" target="_blank" rel="noopener" hidden>Neue Sitzung …</a>
+        <button class="btn" id="beenden" type="button" hidden>Leitstand beenden</button>
+        <button class="btn" id="rechte" type="button" hidden>Rechte verwalten …</button>
+      </div>
+      <div class="fuss"><span id="ordnerZeile">Ordner C:\dev\fat-man</span><button class="link" id="zuEinst" type="button">Einstellungen</button></div>
+    </div>
+  </section>
+
+  <section id="einst" aria-label="Einstellungen" hidden>
+    <div style="display:grid;gap:10px">
+      <div class="feld">
+        <div class="zeile"><b>Fat-Man-Ordner</b><span class="status" id="ordnerStatus"></span></div>
+        <input type="text" id="ordner" spellcheck="false" autocomplete="off" aria-label="Fat-Man-Ordner">
+        <small>Hier liegt der Leitstand, den der Tray startet.</small>
+      </div>
+      <div class="feld"><label for="hWartet">Hinweis, wenn eine Sitzung wartet<input class="schalter" type="checkbox" id="hWartet"></label></div>
+      <div class="feld"><label for="hSteht">Hinweis, wenn eine Sitzung steht<input class="schalter" type="checkbox" id="hSteht"></label></div>
+      <div class="feld"><label for="hAus">Hinweis, wenn der Leitstand ausfällt<input class="schalter" type="checkbox" id="hAus"></label></div>
+      <div class="feld"><label for="kuerzel">Alt+Shift+F öffnet den Leitstand<input class="schalter" type="checkbox" id="kuerzel"></label></div>
+      <button class="btn" id="rechte2" type="button">Rechte verwalten …</button>
+      <div class="fuss"><span>Tray-Starter 1.0 · fragt alle 10 s</span><button class="link" id="fertig" type="button">Fertig</button></div>
+    </div>
+  </section>
+</main>
+
+<script id="logik">
+/* Reine Logik ohne Ein-/Ausgabe (AP9). Wird von tray/tests/logik.test.mjs geprüft. */
+const FatManTray = (() => {
+  const LEITSTAND = 'http://127.0.0.1:4747';
+  const KURZ_BEFEHL = 'curl.exe -s --max-time 3 ' + LEITSTAND + '/api/kurz';
+  const FARBEN = { laeuft: '#1d8a4c', wartet: '#f2a20c', steht: '#d23a3a', leer: '#9aa1ae', aus: '#9aa1ae' };
+  const VORGABE = { ordner: 'C:\\dev\\fat-man', hinweisWartet: true, hinweisSteht: true, hinweisAus: true, kuerzel: true };
+
+  /** Zustand aus der Kurzlage; ohne Antwort „aus“, mit alter Leitstand-Fassung „veraltet“. */
+  function zustand(kurz) {
+    if (!kurz || kurz.erreichbar === false) return 'aus';
+    if (kurz.veraltet) return 'veraltet';
+    return { gruen: 'laeuft', gelb: 'wartet', rot: 'steht', leer: 'leer' }[kurz.farbe] || 'aus';
+  }
+
+  /** Antwort von curl.exe deuten. code 0 + JSON mit farbe = gut; JSON ohne farbe = alte Leitstand-Fassung (404). */
+  function deuteAntwort(code, stdout) {
+    if (code !== 0) return { erreichbar: false };
+    let d; try { d = JSON.parse(stdout); } catch { return { erreichbar: false }; }
+    if (!d || typeof d.farbe !== 'string' || !Array.isArray(d.sitzungen)) return { erreichbar: true, veraltet: true };
+    return { erreichbar: true, zeit: String(d.zeit || ''), farbe: d.farbe, titel: String(d.titel || ''), text: String(d.text || ''),
+      wartet: (d.wartet || []).map(String), steht: (d.steht || []).map(String),
+      sitzungen: d.sitzungen.map((s) => ({ projekt: String(s.projekt), zustand: String(s.zustand) })) };
+  }
+
+  function liste(xs) { return xs.length <= 1 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' und ' + xs[xs.length - 1]; }
+
+  /** Hinweise nur bei Wechsel (R-019-Geist: nichts beim ersten Laden). selbstGestoppt: der Tray hat den Leitstand absichtlich beendet. */
+  function hinweise(vorher, jetzt, einst, selbstGestoppt) {
+    if (!vorher) return [];
+    const out = [];
+    const neuWartet = (jetzt.wartet || []).filter((p) => !(vorher.wartet || []).includes(p));
+    const neuSteht = (jetzt.steht || []).filter((p) => !(vorher.steht || []).includes(p));
+    if (einst.hinweisWartet && jetzt.erreichbar && !jetzt.veraltet && neuWartet.length)
+      out.push(liste(neuWartet) + (neuWartet.length === 1 ? ' wartet' : ' warten') + ' auf dich. Öffne den Leitstand, um zu antworten.');
+    if (einst.hinweisSteht && jetzt.erreichbar && !jetzt.veraltet && neuSteht.length)
+      out.push(liste(neuSteht) + (neuSteht.length === 1 ? ' steht' : ' stehen') + ': Keine Rolle ist mehr aktiv. Sieh im Leitstand nach.');
+    if (einst.hinweisAus && vorher.erreichbar && !jetzt.erreichbar && !selbstGestoppt)
+      out.push('Der Leitstand ist nicht mehr erreichbar. Teams in herdr laufen weiter. Starte ihn über das Fat-Man-Symbol.');
+    return out.map((t) => t.slice(0, 300));
+  }
+
+  function titel(kurz) {
+    const z = zustand(kurz);
+    if (z === 'aus') return 'Der Leitstand läuft nicht.';
+    if (z === 'veraltet') return 'Der Leitstand läuft in einer alten Fassung.';
+    return kurz.titel;
+  }
+  function satz(kurz, vomTray) {
+    const z = zustand(kurz);
+    if (z === 'aus') return 'Starte ihn hier. Laufende Teams in herdr arbeiten trotzdem weiter.';
+    if (z === 'veraltet') return vomTray ? 'Beende ihn hier und starte ihn neu.' : 'Schließe das Fenster „Fat Man Leitstand“ und starte ihn hier neu.';
+    return kurz.text;
+  }
+  /** Tooltip: Windows stellt „Artifact: <Name>“ voran; unser Teil höchstens 100 Zeichen. */
+  function tooltip(kurz) { return titel(kurz).slice(0, 100); }
+
+  /** Menü als reine Daten; aktion wird im Fenster an echte Funktionen gebunden. vomTray: der Tray hat den Leitstand gestartet. */
+  function menue(kurz, vomTray) {
+    const z = zustand(kurz);
+    const m = [{ label: titel(kurz), enabled: false }];
+    if (z !== 'aus' && z !== 'veraltet' && kurz.sitzungen.length) {
+      m.push({ type: 'separator' });
+      const text = { laeuft: 'läuft', wartet: 'wartet auf dich', steht: 'steht', pausiert: 'pausiert' };
+      for (const s of kurz.sitzungen) m.push({ label: s.projekt + ' · ' + (text[s.zustand] || s.zustand), href: 'http://localhost:4747' });
+    }
+    m.push({ type: 'separator' });
+    if (z === 'aus') m.push({ label: 'Leitstand starten', aktion: 'starten' });
+    else if (z === 'veraltet') { if (vomTray) m.push({ label: 'Leitstand beenden', aktion: 'beenden' }); }
+    else {
+      m.push({ label: 'Leitstand öffnen', href: 'http://localhost:4747' });
+      m.push({ label: 'Neue Sitzung …', href: 'http://localhost:4747/#neu/1' });
+      if (vomTray) m.push({ label: 'Leitstand beenden', aktion: 'beenden' });
+    }
+    m.push({ label: 'Fat-Man-Fenster', aktion: 'fenster' });
+    return m;
+  }
+
+  /** Nur Laufwerkspfade mit harmlosen Zeichen: kein Anführungszeichen, kein Netzpfad, kein „..“. */
+  function ordnerErlaubt(p) {
+    return typeof p === 'string' && /^[A-Za-z]:\\[A-Za-z0-9 _\-.\\]*$/.test(p) && !p.includes('..') && p.length <= 200;
+  }
+  /** Der einzige Startbefehl (F8): wsl.exe mit festen Argumenten. Nur der Ordner ist einstellbar und geprüft. */
+  function startArgs(ordner) {
+    if (!ordnerErlaubt(ordner)) throw new Error('Ordner nicht erlaubt');
+    return ['-d', 'Ubuntu', '--cd', ordner.replace(/\\+$/, '') + '\\leitstand', '--', 'bash', '-lc',
+      'export PATH="$HOME/.local/bin:$PATH"; test -f dist/index.html || npx vite build; exec node server/main.ts'];
+  }
+  /** Prüft, ob ein Befehl zu den beiden erlaubten gehört (Selbstbeschränkung, auch im Test genutzt). */
+  function befehlErlaubt(art, befehl, args) {
+    if (art === 'exec') return befehl === KURZ_BEFEHL;
+    if (art === 'spawn') { try { return befehl === 'wsl.exe' && JSON.stringify(args) === JSON.stringify(startArgs(args[3].replace(/\\leitstand$/, ''))); } catch { return false; } }
+    return false;
+  }
+
+  /** Symbol im 16er Raster (abgenommen in T2): Farbe und Form je Zustand. */
+  function symbolSvg(z) {
+    const k = z === 'veraltet' ? 'aus' : z;
+    const f = FARBEN[k] || FARBEN.aus;
+    let punkt;
+    if (k === 'steht') punkt = `<rect x="9" y="8" width="6" height="6" rx="1.2" fill="${f}" stroke="#171a21" stroke-width="1"/>`;
+    else if (k === 'leer' || k === 'aus') punkt = `<circle cx="12" cy="11" r="2.6" fill="#171a21" stroke="${f}" stroke-width="1.6"/>`;
+    else if (k === 'wartet') punkt = `<circle cx="12" cy="11" r="3.6" fill="none" stroke="${f}" stroke-width="1"/><circle cx="12" cy="11" r="2.4" fill="${f}"/>`;
+    else punkt = `<circle cx="12" cy="11" r="3" fill="${f}" stroke="#171a21" stroke-width="1"/>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><g${k === 'aus' ? ' opacity="0.45"' : ''}>`
+      + `<rect x="0.75" y="0.75" width="14.5" height="14.5" rx="3.8" fill="#171a21" stroke="rgba(255,255,255,.45)" stroke-width="0.75"/>`
+      + `<rect x="3" y="3.6" width="8.6" height="2.4" rx="0.8" fill="#ffb385"/><rect x="3" y="7.4" width="4.4" height="2.4" rx="0.8" fill="#72e0f0"/>`
+      + punkt + '</g></svg>';
+  }
+
+  return { LEITSTAND, KURZ_BEFEHL, VORGABE, zustand, deuteAntwort, hinweise, titel, satz, tooltip, menue, ordnerErlaubt, startArgs, befehlErlaubt, symbolSvg };
+})();
+</script>
+
+<script>
+(() => {
+  const L = FatManTray;
+  const $ = (id) => document.getElementById(id);
+  const TEXT = { laeuft: 'läuft', wartet: 'wartet auf dich', steht: 'steht', pausiert: 'pausiert' };
+  let desktop = null, kurz = null, vorher = null, prozess = null, selbstGestoppt = false, laeuftAbfrage = false, letzterKontakt = 0, schnellBis = 0;
+  let einst = { ...L.VORGABE };
+  try { Object.assign(einst, JSON.parse(localStorage.getItem('fm-tray') || '{}')); } catch (e) { /* ohne Speicher weiter mit Vorgabe */ }
+  if (!L.ordnerErlaubt(einst.ordner)) einst.ordner = L.VORGABE.ordner;
+  const merke = () => { try { localStorage.setItem('fm-tray', JSON.stringify(einst)); } catch (e) { /* nur bequem */ } };
+
+  const iconCache = {};
+  function iconPng(z) {
+    if (iconCache[z]) return Promise.resolve(iconCache[z]);
+    return new Promise((ok, fehl) => {
+      const img = new Image();
+      img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').drawImage(img, 0, 0, 64, 64); ok(iconCache[z] = c.toDataURL('image/png')); };
+      img.onerror = fehl;
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(L.symbolSvg(z));
+    });
+  }
+
+  /* Die beiden einzigen Befehle (F8). Alles läuft über diese zwei Funktionen. */
+  async function liesKurz() {
+    if (!L.befehlErlaubt('exec', L.KURZ_BEFEHL)) throw new Error('Befehl gesperrt');
+    const r = await desktop.childProcess.exec(L.KURZ_BEFEHL, { timeout: 8000 });
+    return L.deuteAntwort(r.code, r.stdout);
+  }
+  function starteLeitstand() {
+    const args = L.startArgs(einst.ordner);
+    if (!L.befehlErlaubt('spawn', 'wsl.exe', args)) throw new Error('Befehl gesperrt');
+    const p = desktop.childProcess.spawn('wsl.exe', args);
+    p.on('exit', () => { if (prozess === p) prozess = null; zeichne(); });
+    p.on('error', (e) => { meldung('Start ging nicht: ' + String(e && e.message || e)); if (prozess === p) prozess = null; zeichne(); });
+    return p;
+  }
+
+  function meldung(t) { const m = $('meldung'); m.textContent = t || ''; m.hidden = !t; }
+
+  async function abfrage() {
+    if (laeuftAbfrage || !desktop || !desktop.childProcess) return;
+    laeuftAbfrage = true;
+    try {
+      const neu = await liesKurz();
+      if (neu.erreichbar) { letzterKontakt = Date.now(); selbstGestoppt = false; }
+      for (const t of L.hinweise(vorher, neu, einst, selbstGestoppt)) {
+        if (desktop.notification) desktop.notification.show({ body: t }).catch(() => {});
+      }
+      vorher = neu; kurz = neu;
+      meldung('');
+    } catch (e) {
+      const text = String(e && e.message || e);
+      if (/^EPERM/.test(text)) { kurz = null; meldung('Ohne „Vollzugriff“ kann der Tray den Leitstand nicht lesen. Erlaube ihn unter „Rechte verwalten“.'); $('rechte').hidden = false; }
+      else meldung('Abfrage ging nicht: ' + text.slice(0, 160));
+    } finally { laeuftAbfrage = false; zeichne(); }
+  }
+
+  async function aktion(name) {
+    if (name === 'fenster') { try { await desktop.window.show(); } catch (e) {} return; }
+    if (name === 'starten') {
+      if (prozess) return;
+      try { prozess = starteLeitstand(); selbstGestoppt = false; schnellBis = Date.now() + 30000; meldung('Leitstand startet …'); } catch (e) { meldung(String(e.message || e)); }
+    }
+    if (name === 'beenden') {
+      if (!prozess) return;
+      selbstGestoppt = true;
+      try { await prozess.kill(); } catch (e) {}
+      prozess = null; meldung('Leitstand beendet.');
+    }
+    zeichne(); setTimeout(abfrage, 1500);
+  }
+
+  let letzterTray = '';
+  async function zeichneTray(z) {
+    if (!desktop || !desktop.tray) return;
+    const daten = L.menue(kurz || { erreichbar: false }, !!prozess);
+    const tipp = L.tooltip(kurz || { erreichbar: false });
+    const schluessel = z + '|' + tipp + '|' + JSON.stringify(daten);
+    if (schluessel === letzterTray) return; // nur bei Änderung neu setzen
+    try {
+      const menu = daten.map((e) => {
+        const { aktion: a, ...rest } = e;
+        return a ? { ...rest, click: () => aktion(a) } : rest;
+      });
+      await desktop.tray.set({ icon: await iconPng(z), iconIsTemplate: false, toolTip: tipp, menu });
+      letzterTray = schluessel;
+    } catch (e) { /* Recht fehlt oder abgelehnt: Fenster zeigt trotzdem alles */ }
+  }
+
+  function zeichne() {
+    const k = kurz || { erreichbar: false };
+    const z = L.zustand(k);
+    const zIcon = z === 'veraltet' ? 'aus' : z;
+    $('ampel').dataset.z = zIcon;
+    $('titel').textContent = L.titel(k);
+    $('satz').textContent = L.satz(k, !!prozess);
+    $('marke').innerHTML = L.symbolSvg(zIcon).replace('<svg', '<svg width="28" height="28"');
+    const sek = letzterKontakt ? Math.max(0, Math.round((Date.now() - letzterKontakt) / 1000)) : null;
+    $('verbunden').textContent = k.erreichbar ? 'Leitstand verbunden' + (sek !== null ? ' · vor ' + sek + ' s' : '') : (desktop && desktop.childProcess ? 'Leitstand nicht erreichbar' : 'Nur als installierte App');
+    const an = z !== 'aus' && z !== 'veraltet';
+    $('sitzBlock').hidden = !an;
+    if (an) {
+      const ul = $('sitzListe'); ul.textContent = '';
+      for (const s of k.sitzungen) {
+        const li = document.createElement('li');
+        const p = document.createElement('span'); p.className = 'p'; p.textContent = s.projekt;
+        const pill = document.createElement('span'); pill.className = 'pill ' + (TEXT[s.zustand] ? s.zustand : ''); pill.textContent = TEXT[s.zustand] || s.zustand;
+        li.append(p, pill); ul.append(li);
+      }
+      $('sitzLeer').hidden = k.sitzungen.length > 0;
+    }
+    $('oeffnen').hidden = !an;
+    $('neu').hidden = z !== 'leer';
+    $('starten').hidden = z !== 'aus';
+    $('starten').disabled = !!prozess;
+    $('starten').textContent = prozess ? 'Leitstand startet …' : 'Leitstand starten';
+    $('beenden').hidden = !prozess;
+    $('kbdHinweis').hidden = !einst.kuerzel;
+    $('ordnerZeile').textContent = 'Ordner ' + einst.ordner;
+    zeichneTray(zIcon);
+  }
+
+  async function kuerzelSetzen() {
+    if (!desktop || !desktop.globalShortcut) return;
+    try { await desktop.globalShortcut.unregister('Alt+Shift+F'); } catch (e) {}
+    if (!einst.kuerzel) return;
+    try { await desktop.globalShortcut.register('Alt+Shift+F', () => { if (!window.open(L.LEITSTAND.replace('127.0.0.1', 'localhost'), '_blank')) aktion('fenster'); }); } catch (e) { /* Kürzel abgelehnt oder belegt */ }
+  }
+
+  async function pruefeOrdner(pfad = einst.ordner) {
+    const s = $('ordnerStatus');
+    if (!L.ordnerErlaubt(pfad)) { s.textContent = 'ungültig'; s.className = 'status schlecht'; return; }
+    try { await desktop.fs.stat(pfad.replace(/\\+$/, '') + '\\leitstand\\server\\main.ts'); s.textContent = 'gefunden'; s.className = 'status gut'; }
+    catch (e) { s.textContent = 'Leitstand fehlt'; s.className = 'status schlecht'; }
+  }
+
+  /* Einstellungen */
+  const schalter = { hWartet: 'hinweisWartet', hSteht: 'hinweisSteht', hAus: 'hinweisAus', kuerzel: 'kuerzel' };
+  function zeigeEinst(an) {
+    $('start').hidden = an; $('einst').hidden = !an;
+    if (an) { $('ordner').value = einst.ordner; for (const [id, key] of Object.entries(schalter)) $(id).checked = !!einst[key]; pruefeOrdner(); }
+  }
+  $('zuEinst').addEventListener('click', () => zeigeEinst(true));
+  $('fertig').addEventListener('click', () => zeigeEinst(false));
+  for (const [id, key] of Object.entries(schalter)) $(id).addEventListener('change', () => { einst[key] = $(id).checked; merke(); if (key === 'kuerzel') kuerzelSetzen(); zeichne(); });
+  // Ungültige Eingabe bleibt sichtbar markiert; gespeichert wird nur ein erlaubter Ordner.
+  $('ordner').addEventListener('change', () => { const v = $('ordner').value.trim(); if (L.ordnerErlaubt(v)) { einst.ordner = v; merke(); } pruefeOrdner(v); zeichne(); });
+  $('starten').addEventListener('click', () => aktion('starten'));
+  $('beenden').addEventListener('click', () => aktion('beenden'));
+  const rechte = () => desktop && desktop.permissions && desktop.permissions.manage().catch(() => {}).then(() => abfrage());
+  $('rechte').addEventListener('click', rechte);
+  $('rechte2').addEventListener('click', rechte);
+
+  zeichne();
+  (async () => {
+    try { desktop = await window.claude?.use('desktop'); } catch (e) { desktop = null; }
+    if (!desktop || !desktop.childProcess) {
+      const s = desktop && desktop.install ? await desktop.install.state().catch(() => 'unavailable') : 'unavailable';
+      $('titel').textContent = 'Fat Man Tray läuft nur als App.';
+      $('satz').textContent = s === 'installed' ? 'Öffne „Fat Man Tray“ aus dem Startmenü.' : s === 'available' ? 'Installiere ihn über „Als App installieren“ im Menü dieses Artefakts.' : 'Öffne diese Seite in der Claude-Desktop-App.';
+      $('starten').hidden = true; $('oeffnen').hidden = true;
+      return;
+    }
+    await kuerzelSetzen();
+    await abfrage();
+    setInterval(() => { if (Date.now() < schnellBis) abfrage(); }, 2000);
+    setInterval(abfrage, 10000);
+    setInterval(() => { if (kurz && kurz.erreichbar) zeichne(); }, 5000);
+  })();
+})();
+</script>
