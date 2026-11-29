@@ -1,5 +1,5 @@
 // Reine Logik ohne Ein-/Ausgabe: von Server und Oberfläche genutzt, mit Vitest geprüft.
-import type { BrettAuftrag, Ereignis, EreignisArt, Grenze, Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, Sitzung, SitzungsZustand, Spalte, VerlaufPunkt, Vorlage, Zuordnung } from './typen.ts';
+import type { BrettAuftrag, Ereignis, EreignisArt, Grenze, KalibrierWert, Kalibrierung, Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, Sitzung, SitzungsZustand, Spalte, Startvorschlag, VerlaufPunkt, Vorlage, Zuordnung } from './typen.ts';
 
 export const ROLLEN_REIHENFOLGE: RollenArt[] = ['orchestrator', 'taskmanager', 'worker', 'pruefer', 'tester'];
 export const MAX_WORKER = 4;
@@ -77,8 +77,8 @@ export function pruefHinweis(plan: Pick<Plan, 'rollen' | 'zuordnung'>): string |
   return andere ? null : 'Prüfer und alle Worker arbeiten beim selben Anbieter. Besser: Prüfer oder einen Worker auf den anderen Anbieter legen, damit unabhängig geprüft wird.';
 }
 
-/** Grobe Startwerte: Prozent des 5-h-Fensters pro Stunde und Rolle. Werden mit Messungen ersetzt. */
-export function verbrauchProStunde(konto: KontoId, modell: string): number {
+/** Grobe Startwerte: Prozent des 5-h-Fensters pro Stunde und Rolle. Werden durch gemessene Werte ersetzt (AP11). */
+export function startwertProStunde(konto: KontoId, modell: string): number {
   const m = modell.toLowerCase();
   if (ANBIETER_VON[konto] === 'claude') return m.includes('opus') ? 9 : m.includes('haiku') ? 1.5 : 4;
   if (konto === 'codex') return m.includes('luna') || m.includes('mini') ? 2.5 : 5;
@@ -87,14 +87,58 @@ export function verbrauchProStunde(konto: KontoId, modell: string): number {
   return 4;
 }
 
-export function schaetzung(plan: Pick<Plan, 'rollen' | 'zuordnung'>): Partial<Record<KontoId, number>> {
+/** Ab so vielen gemessenen Rollenstunden ersetzt der Messwert den Startwert. */
+export const KALIBRIERUNG_MIN_STUNDEN = 0.5;
+
+/** Gemessener Verbrauch je Anbieter und Modell (fm-auswertung.py, Schlüssel „anbieter|modell“), falls genug Messzeit vorliegt. */
+export function messwert(konto: KontoId, modell: string, kal?: Kalibrierung | null): KalibrierWert | null {
+  if (!kal || verbrauchUnbekannt(konto)) return null;
+  const w = kal.werte?.[`${ANBIETER_VON[konto]}|${(modell || 'standard').toLowerCase()}`];
+  return w && w.pro_stunde != null && w.laufzeit_h >= KALIBRIERUNG_MIN_STUNDEN ? w : null;
+}
+
+export function verbrauchProStunde(konto: KontoId, modell: string, kal?: Kalibrierung | null): number {
+  return messwert(konto, modell, kal)?.pro_stunde ?? startwertProStunde(konto, modell);
+}
+
+export function schaetzung(plan: Pick<Plan, 'rollen' | 'zuordnung'>, kal?: Kalibrierung | null): Partial<Record<KontoId, number>> {
   const je: Partial<Record<KontoId, number>> = {};
   for (const inst of instanzen(plan.rollen)) {
     const z = plan.zuordnung[inst.key];
     if (!z) continue;
-    je[z.konto] = (je[z.konto] || 0) + verbrauchProStunde(z.konto, z.modell);
+    je[z.konto] = (je[z.konto] || 0) + verbrauchProStunde(z.konto, z.modell, kal);
   }
   return je;
+}
+
+/** Ist die Schätzung eines Kontos im Plan (ganz oder teilweise) gemessen? Für die Anzeige „gemessen“ statt „grob geschätzt“. */
+export function schaetzungGemessen(plan: Pick<Plan, 'rollen' | 'zuordnung'>, konto: KontoId, kal?: Kalibrierung | null): boolean {
+  return instanzen(plan.rollen).some((i) => plan.zuordnung[i.key]?.konto === konto && !!messwert(konto, plan.zuordnung[i.key].modell, kal));
+}
+
+/** Startvorschlag aus einer Auswertung in Rollen und Zuordnung für den Assistenten. Nur bereite Konten und vorhandene Modelle;
+ *  was nicht passt, bleibt offen und der übliche Vorschlag füllt es auf. */
+export function planAusStartvorschlag(sv: Startvorschlag, konten: Konto[]): { rollen: Rollenzahl; zuordnung: Record<string, Zuordnung>; offen: string[] } {
+  const rollen: Rollenzahl = { orchestrator: 0, taskmanager: 1, worker: 1, pruefer: 0, tester: 0 };
+  for (const r of ROLLEN_REIHENFOLGE) rollen[r] = Math.max(0, Math.floor(Number(sv.rollen?.[r]) || 0));
+  rollen.taskmanager = 1;
+  rollen.worker = Math.min(MAX_WORKER, Math.max(1, rollen.worker));
+  for (const r of ['orchestrator', 'pruefer', 'tester'] as const) rollen[r] = rollen[r] ? 1 : 0;
+  const zuordnung: Record<string, Zuordnung> = {};
+  const offen: string[] = [];
+  for (const i of instanzen(rollen)) {
+    const z = sv.zuordnung?.[i.key];
+    const k = z && konten.find((x) => x.id === z.konto && x.bereit);
+    if (!k) { offen.push(i.key); continue; }
+    const modell = z.modell && k.modelle.some((m) => m.id === z.modell) ? z.modell : k.modelle[0]?.id;
+    if (modell) zuordnung[i.key] = { konto: k.id, modell }; else offen.push(i.key);
+  }
+  return { rollen, zuordnung, offen };
+}
+
+/** Vorlagen mit den von Nils übernommenen Anpassungen aus dem Lernen (Stufe 2). */
+export function vorlagenMitWissen(gelernt?: Partial<Record<string, Rollenzahl>> | null): (Vorlage & { angepasst?: boolean })[] {
+  return VORLAGEN.map((v) => (gelernt?.[v.id] ? { ...v, rollen: { ...gelernt[v.id]! }, angepasst: true } : v));
 }
 
 /** Projekte von Little Boy (JUB-Team) sind für Fat Man tabu (Auftrag B.2). */
@@ -118,6 +162,7 @@ export function pruefePlan(plan: Plan, konten: Konto[]): string[] {
     if (!k.bereit) f.push(`${inst.key}: ${k.name} ist nicht wählbar (${k.grund || 'nicht bereit'}).`);
     else if (!k.modelle.some((m) => m.id === z.modell)) f.push(`${inst.key}: Modell „${z.modell}“ gibt es bei ${k.name} nicht.`);
   }
+  if (plan.startvorschlag !== undefined && (typeof plan.startvorschlag !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(plan.startvorschlag))) f.push('Startvorschlag ungültig.');
   if (!(plan.grenze5 >= 50 && plan.grenze5 <= 100)) f.push('Grenze 5-h-Fenster zwischen 50 und 100 %.');
   if (!(plan.grenzeWoche >= 50 && plan.grenzeWoche <= 100)) f.push('Grenze Woche zwischen 50 und 100 %.');
   return f;
@@ -455,6 +500,9 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
       const klar = ZUSTAND_KLAR[String(r.status)];
       return e(ZUSTAND_PROBLEM.has(String(r.status)) ? 'problem' : 'sonst', `${zeigName(r.name)} ${klar || `meldet ${kurz(r.status, 30)}`}`, r.name);
     }
+    case 'auswertung': return e('sonst', `Projekt ausgewertet (${r.anlass === 'projektende' ? 'Projektende' : r.anlass === 'meilenstein' ? 'Meilenstein' : 'auf Abruf'}), ${Number(r.empfehlungen) || 0} Empfehlungen`);
+    case 'fruehwarnung': return e('problem', `Frühwarnung an den Taskmanager: ${kurz(r.text, 200)}`, 'taskmanager');
+    case 'lernen_fehler': return e('problem', `Auswertung ging nicht: ${kurz(r.grund)}`);
     case 'meldung': return e('sonst', 'Sammelmeldung an den Taskmanager geschickt', 'taskmanager');
     case 'meldung_fehler': case 'name_fehler': return e('problem', `Brücke: ${kurz(r.grund)}`, r.name);
     case 'name_gesetzt': return e('sonst', `Bereich für ${zeigName(r.name)} benannt`, r.name);
@@ -464,4 +512,4 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
 
 /** Stand der Schnittstelle zwischen Server und Oberfläche. Steigt, wenn die Oberfläche neue Endpunkte braucht.
  *  Der Server sendet ihn als Kopf X-Fat-Man-Stand; fehlt er oder weicht er ab, läuft noch ein älterer Server (P1). */
-export const API_STAND = 4; // 4: Grenze je Sitzung, Rollenzustände „unerreichbar“ und „kontingent“
+export const API_STAND = 5; // 4: Grenze je Sitzung, Rollenzustände „unerreichbar“ und „kontingent“; 5: Lernen (AP11)

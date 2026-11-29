@@ -73,6 +73,13 @@ export async function starte(plan: Plan, konten: Konto[], u: Umgebung, trocken: 
         stufe2_ab_woche_prozent: plan.grenzeWoche, telegram: plan.telegram,
       }, null, 1));
       schritte.push('Grenzen gespeichert: grenzen.json');
+      // AP11: Mit welchem Startvorschlag das Team startete; die Auswertung misst daran die Wirkung der Änderungen
+      if (plan.startvorschlag) {
+        fs.writeFileSync(path.join(steuer, 'lernen-start.json'), JSON.stringify({ startvorschlag: plan.startvorschlag, zeit: new Date().toISOString() }, null, 1));
+        schritte.push('Startvorschlag aus der Auswertung vermerkt: lernen-start.json');
+      }
+    } else if (plan.startvorschlag) {
+      schritte.push(`Startvorschlag ${plan.startvorschlag} würde vermerkt (lernen-start.json)`);
     }
     return { ok: true, trocken, schritte, ausgabe };
   } finally {

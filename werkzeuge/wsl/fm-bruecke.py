@@ -15,6 +15,10 @@ Die Rollen erreichen den herdr-Socket nicht. Die Brücke führt nur diese fest e
 4. Lagebild: <steuer>/bruecke/status.json (Zustand je Rolle), ereignisse.jsonl (für Leitstand und Nachweise).
 5. Meldung an den Taskmanager, wenn eine Antwort oder Rückgabe vorliegt. Die Kennung lautet
    "[Meldung der Fat-Man-Brücke …]". Die Brücke meldet nur, wenn der Taskmanager nicht blockiert ist.
+6. Lernen (AP11, fm_lernen.py, ohne KI): Sind alle Aufträge im Register fertig, wertet die Brücke das Projekt einmal je
+   Stand aus (<steuer>/auswertung/). Auf Anfrage des Taskmanagers (bruecke/auswertung-anfrage.json, über
+   fm-auftrag.py auswerten) ebenso. Alle 10 Minuten prüft sie Frühwarnungen (Leerlauf trotz offener Aufträge, dritte
+   Nacharbeitsrunde, Auftrag an ein Konto über der Grenze) und meldet jede nur einmal.
 
 Die Brücke beantwortet nie einen Freigabe- oder Fragedialog einer Rolle. Ist eine Rolle `blocked`, sagt sie dem Taskmanager
 Bescheid und zeigt Nils einen Hinweis in herdr. Antworten gibt nur Nils, und zwar in seinem eigenen Fenster.
@@ -43,6 +47,7 @@ from collections import deque
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fm_herdr as hd  # noqa: E402
 import fm_verbrauch as fv  # noqa: E402
+import fm_lernen as fl  # noqa: E402
 
 TASK_MUSTER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
 NAME_MUSTER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -54,6 +59,8 @@ HINWEIS_COMMAND_CENTER = ("Nils: Im herdr-Fenster der Rolle die Codex-Ansicht �
 HINWEIS_STALLED = ("Nils: Im herdr-Fenster der Rolle nachsehen, warum das Eingabefeld nichts annimmt (offene Ansicht oder "
                    "Menü schließen). Danach den Auftrag erneut senden.")
 UNERREICHBAR_MERKEN_S = 15 * 60  # nach agent_prompt_stalled ohne erkennbaren Grund so lange "nicht erreichbar" zeigen
+LERNEN_TAKT_S = 10 * 60          # Frühwarnung (AP11) höchstens alle 10 Minuten prüfen
+ANLAESSE = ("projektende", "meilenstein", "abruf")
 
 
 def jetzt():
@@ -104,6 +111,8 @@ class Bruecke:
         self.zustand = {}          # name -> letzter agent_status
         self.unerreichbar = {}     # name -> Befund nach agent_prompt_stalled (bis die Rolle wieder arbeitet)
         self.verbrauch_sperre = threading.Lock()
+        self.lernen_takt = LERNEN_TAKT_S
+        self.lernen_zuletzt = 0.0
         self.lade_team()
 
     # ---------- Grundlagen ----------
@@ -543,6 +552,78 @@ class Bruecke:
             os.remove(anfrage)
             schreibe_json(os.path.join(ordner, ".fm", "commit-ergebnis.json"), ergebnis)
 
+    # ---------- 6. Lernen (AP11): Auswertung am Projektende, auf Anfrage, Frühwarnung ----------
+    def lernen(self):
+        """Die Auswertung läuft ohne KI und liest nur Nachweise. Fehler halten die Brücke nie an."""
+        for schritt in (self.auswertung_auf_anfrage, self.auswertung_am_ende, self.fruehwarnung):
+            try:
+                schritt()
+            except Exception as e:  # noqa: BLE001
+                self.ereignis("lernen_fehler", grund=f"{schritt.__name__}: {type(e).__name__}: {e}"[:300])
+
+    def auswertung_ausfuehren(self, anlass):
+        a = fl.auswerten(self.steuer, anlass=anlass)
+        self.ereignis("auswertung", anlass=anlass, id=a["id"], empfehlungen=len(a["empfehlungen"]),
+                      bericht=os.path.relpath(a["dateien"]["md"], self.steuer))
+        return a, fl.kurzfassung(a), os.path.relpath(a["dateien"]["md"], self.steuer)
+
+    def auswertung_auf_anfrage(self):
+        """Der Taskmanager bittet um eine Auswertung (fm-auftrag.py auswerten): <steuer>/bruecke/auswertung-anfrage.json."""
+        p = os.path.join(self.b, "auswertung-anfrage.json")
+        if not os.path.isfile(p) or time.time() - os.path.getmtime(p) < 0.5:
+            return
+        anf = lies_json(p) or {}
+        os.remove(p)
+        anlass = anf.get("anlass") or "abruf"
+        erg = {"zeit": jetzt(), "anlass": anlass, "ok": False}
+        if anlass not in ANLAESSE:
+            erg["fehler"] = f"Anlass '{anlass}' unbekannt (erlaubt: {', '.join(ANLAESSE)})"
+        else:
+            a, kurz, rel = self.auswertung_ausfuehren(anlass)
+            erg.update(ok=True, id=a["id"], bericht=rel, json=os.path.relpath(a["dateien"]["json"], self.steuer), kurz=kurz,
+                       empfehlungen=[e["titel"] for e in a["empfehlungen"]][:8])
+            self.meldungen.append(f"Auswertung ({anlass}) liegt vor: {rel}. {kurz}")
+        schreibe_json(os.path.join(self.b, "auswertung-ergebnis.json"), erg)
+
+    def auswertung_am_ende(self):
+        """Sind alle Aufträge im Register fertig und läuft nichts mehr, wertet die Brücke das Projekt einmal je Stand aus."""
+        fertig, stand = fl.register_fertig(self.steuer)
+        if not fertig or self.aktiv or any(self.schlangen.values()):
+            return
+        marke = os.path.join(self.steuer, "auswertung", ".projektende-stand")
+        try:
+            with open(marke, encoding="utf-8") as f:
+                if f.read() == stand:
+                    return
+        except OSError:
+            pass
+        a, kurz, rel = self.auswertung_ausfuehren("projektende")
+        os.makedirs(os.path.dirname(marke), exist_ok=True)
+        with open(marke, "w", encoding="utf-8") as f:
+            f.write(stand)
+        hd.hinweis(f"{self.team.get('projekt')} ausgewertet", f"{kurz[:200]} Leitstand, Bereich Lernen.", sitzung=self.sitzung)
+        self.meldungen.append(f"Alle Aufträge im Register sind fertig. Projektauswertung: {rel}. {kurz} "
+                              "Lies sie, erfasse daraus ein Lernereignis (Skill lernschleife) und nenne Nils die Empfehlungen im Abschlussbericht.")
+
+    def fruehwarnung(self):
+        """Während das Projekt läuft: Leerlauf trotz offener Aufträge, dritte Nacharbeitsrunde, Aufträge an Konten über der Grenze.
+        Jeder Hinweis geht nur einmal an den Taskmanager (gemerkt in bruecke/fruehwarnungen.json)."""
+        if time.time() - self.lernen_zuletzt < self.lernen_takt:
+            return
+        self.lernen_zuletzt = time.time()
+        if self.pausiert():
+            return
+        wartend = {z: len(s) for z, s in self.schlangen.items() if s}
+        wartend.update({z: 1 for z in self.aktiv})
+        pfad = os.path.join(self.b, "fruehwarnungen.json")
+        gemeldet = set(lies_json(pfad) or [])
+        neu = [(k, t) for k, t in fl.fruehwarnungen(self.steuer, wartend=wartend) if k not in gemeldet]
+        for k, t in neu:
+            self.ereignis("fruehwarnung", schluessel=k, text=t)
+            self.meldungen.append(f"Frühwarnung: {t}")
+        if neu:
+            schreibe_json(pfad, sorted(gemeldet | {k for k, _ in neu})[-500:])
+
     # ---------- 5. Meldungen an den Taskmanager ----------
     def melden(self):
         if not self.meldungen or "taskmanager" not in self.mitglieder:
@@ -571,6 +652,7 @@ class Bruecke:
         self.zustellen_schleife()
         self.rueckgaben_einsammeln()
         self.commits()
+        self.lernen()
         self.melden()
 
 

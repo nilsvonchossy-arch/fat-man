@@ -5,6 +5,7 @@ description: Führt die Lernschleife eines Projekts: Lernereignis erfassen, Kand
 
 # Lernschleife
 
+0. **Projektauswertung** (Meilenstein und Projektende): `fm-auftrag.py auswerten --anlass meilenstein|projektende`; bei fertigem Register wertet die Brücke selbst aus. Kennzahlen, Empfehlungen und Muster aus `auswertung/<zeit>.json` sind die Belege für Ereignis und Kandidat. Stufe 1 (Verbrauchsschätzung, Startvorschlag) übernimmt Fat Man mit Protokoll, Stufe 2 nur Nils.
 1. **Ereignis** `learning/events/L-EV-nnn.json`: project_id, task_id, run_id, Typ, Ziel, Ergebnis, gut gelaufen, Nacharbeit, belegte Ursache, Kandidat oder „keiner“, Belege. Duplikate desselben Musters als Zähler am bestehenden Ereignis ergänzen.
 2. **Kandidat** (frühestens beim zweiten Vorkommen) `learning/candidates/L-C-nnn.md` durch `improvement`.
 3. **Plan festschreiben** `learning/comparisons/LCMP-nnn-plan.md` **vor** jeder Vergabe: Nutzen, Erfolgskriterium mit Messvorschrift, Fälle mit SHA-256 (Auslöserpfad erzwungen, Gegenfall, unabhängiger Fall), Prüfskript mit SHA-256 und Vorprobe (FAIL/PASS). Danach unverändert.

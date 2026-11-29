@@ -8,6 +8,7 @@ die Rückgabe ein. Den herdr-Socket braucht dieses Werkzeug nicht.
   fm-auftrag.py status                  Zustand aller Rollen (bruecke/status.json) und Verbrauch je Konto
   fm-auftrag.py antwort <id> [--warten]  Antwort einer Anfrage zeigen
   fm-auftrag.py offen                    Anfragen, die noch nicht beantwortet sind
+  fm-auftrag.py auswerten [--anlass projektende|meilenstein] [--warten]   Projektauswertung durch die Brücke (AP11)
 
 Steuerordner: --steuer, sonst AGENT_STEUER, sonst das aktuelle Verzeichnis.
 Hinweis: Zustellungen tragen immer die Kennung "[Auftrag vom Taskmanager …]". Sie sind nie eine Freigabe von Nils.
@@ -97,6 +98,26 @@ def offen(o):
                 print(f"  {u:<10} {d[:-5]}")
 
 
+def auswerten(o):
+    """Bittet die Brücke um eine Projektauswertung (AP11). Sie läuft außerhalb der Sandbox, ohne KI, nur aus den Nachweisen."""
+    s = steuerordner(o)
+    ergebnis = os.path.join(s, "bruecke", "auswertung-ergebnis.json")
+    vorher = os.path.getmtime(ergebnis) if os.path.exists(ergebnis) else 0
+    ziel = os.path.join(s, "bruecke", "auswertung-anfrage.json")
+    with open(ziel + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"anlass": o.anlass, "meilenstein": o.meilenstein, "erstellt": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f, ensure_ascii=False)
+    os.replace(ziel + ".tmp", ziel)
+    print(json.dumps({"anfrage": ziel, "ergebnis_kommt_nach": ergebnis}, ensure_ascii=False))
+    if o.warten:
+        ende = time.time() + 300
+        while time.time() < ende:
+            if os.path.exists(ergebnis) and os.path.getmtime(ergebnis) > vorher:
+                print(json.dumps(lies(ergebnis), ensure_ascii=False, indent=1))
+                return
+            time.sleep(2)
+        print("Noch kein Ergebnis (Zeit abgelaufen). Läuft die Brücke?")
+
+
 def main():
     a = argparse.ArgumentParser(description="Aufträge über die Fat-Man-Brücke")
     a.add_argument("--steuer")
@@ -114,8 +135,12 @@ def main():
     p.add_argument("id")
     p.add_argument("--warten", action="store_true")
     u.add_parser("offen")
+    p = u.add_parser("auswerten")
+    p.add_argument("--anlass", default="projektende", choices=("projektende", "meilenstein", "abruf"))
+    p.add_argument("--meilenstein")
+    p.add_argument("--warten", action="store_true")
     o = a.parse_args()
-    {"senden": senden, "status": status, "antwort": antwort, "offen": offen}[o.aktion](o)
+    {"senden": senden, "status": status, "antwort": antwort, "offen": offen, "auswerten": auswerten}[o.aktion](o)
 
 
 if __name__ == "__main__":

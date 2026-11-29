@@ -45,6 +45,7 @@ Grundsätze:
 | **AP6 Sicherer Freigabe-Kanal** | Gerät koppeln mit Einmalcode aus Nils' eigenem Fenster. Freigaben signiert (HMAC) unter `~/.local/state/fat-man/freigaben/`, dort kann keine Rolle schreiben. Die Brücke stellt sie mit Kennung `[Antwort von Nils · Leitstand · F-…]` zu, die Rolle prüft die Signaturdatei. | Probe: Gefälschte Freigabe aus dem Steuerordner wird abgelehnt, echte angenommen. Kein Geheimnis in Oberfläche oder Protokoll. | AP5-U3 |
 | **AP7 Tests** | `unittest` für Brücke, Verbrauch und Team mit Schein-herdr-Server. Prüfskript für die Startparameter (`-NurAnzeigen`). Playwright für den Leitstand. Gesamtprobe als Skript. | CI-ähnlicher Lauf `werkzeuge/pruefe-alles` grün. | laufend |
 | **AP8 Doku & Abschluss** | Kurzanleitung für Nils (bebildert, 1 Seite je Ablauf). Abschlussprobe an einem echten kleinen Projekt. | Nils startet ein Team allein nach Anleitung. Abschlussprobe-Nachweis. | alle |
+| **AP11 Selbstverbesserung** (Abschnitt 8, `docs/AP11-selbstverbesserung.md`) | Nach jedem Projekt Auswertung ohne KI, Empfehlungen mit Stufe, Teamvorschlag, gemessene Verbrauchsschätzung, Wirkungskontrolle, Muster über Projekte, Leitstand „Lernen“. | Tests grün (Python, Vitest, Playwright), Sichtabnahme Nils, erste echte Auswertung eines Projekts. | AP5, Brücke |
 | **AP9 Tray-Starter** (F8, Abschnitt 7) | Kleine Claude-Desktop-App im Infobereich: Ampel als Symbol, Windows-Hinweis „wartet auf dich“, Leitstand öffnen/starten/beenden. Nur Anzeige, nie Freigaben. | Probe T0 belegt (`evidence/FM-02-tray-probe.md`), Ampel im Tray = Ampel im Leitstand, Hinweis ≤ 15 s, Leitstand-Tests unverändert grün, **Sichtabnahme Nils** | Freigabe F8, AP5-U1 |
 
 ## 3. Leitstand – Form und Etappen
@@ -182,3 +183,14 @@ Aufwand geschätzt: T0 1 h · T1 1 h · T2 1–2 h · T3 3–4 h · T4 1 h.
 
 ### 7.7 Entscheidung F8 (freigegeben: Variante A, Nils 2026-11-28)
 **F8 Tray-Starter als Claude-Desktop-App** (Vorschlag Claude, 2026-11-28): Ergänzung zu F4, kein Ersatz. Nur Anzeige und Start/Stopp des Leitstands, nie Freigaben. Variante A mit `full-access` (zwei feste Befehle), Variante B ohne. Zuerst T0. Eingetragen in `entscheidungen.md`.
+
+## 8. Selbstverbesserung (AP11) – gebaut 2026-11-29, Prüfung durch Nils vor dem Merge
+
+Plan und Entscheidungen: `docs/AP11-selbstverbesserung.md`. Kurz:
+- **Auswertung ohne KI:** `werkzeuge/wsl/fm_lernen.py` (Logik) und `fm-auswertung.py` (Befehl). Sie liest die Nachweise im Steuerordner und schreibt `<steuer>/auswertung/<zeit>.md` (eine Seite für Nils) und `.json`.
+- **Auslöser:** Die Brücke wertet einmal je Registerstand aus, sobald alle Aufträge fertig sind. Der Taskmanager kann die Auswertung zu Meilenstein und Projektende anfordern (`fm-auftrag.py auswerten`). Frühwarnungen gehen höchstens alle 10 Minuten an den Taskmanager, jede nur einmal.
+- **Lernen über Projekte:** `~/.local/state/fat-man/lernen/` mit Kalibrierung, Startvorschlag, Änderungen samt Wirkung, Mustern, Vorlagen und Protokoll. Einziger Schreiber ist `fm-auswertung.py` (Dateisperre).
+- **Stufen:** 0 berichten · 1 Fat Man übernimmt selbst mit Protokoll (Verbrauchsschätzung, Teamvorschlag als Vorbelegung) · 2 nur Nils (Vorlagen, Regelkandidaten; Bibliothek weiter über Claude-Sitzung und Integrator).
+- **Leitstand:** Bereich „Lernen“. Der Assistent nutzt das Gelernte (gemessene Werte, Startvorschlag in Schritt 2, `lernen-start.json` für die Wirkungskontrolle).
+- **Rollen:** Taskmanager, Orchestrator, Verbesserungsanalyst, Skill `lernschleife` (Schritt 0). Regelkandidat R-020.
+- **Offen:** erste echte Auswertung an einem abgeschlossenen Projekt (Formate der Rückgaben und Register in der Praxis), Sichtabnahme der Ansicht „Lernen“.

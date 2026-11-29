@@ -23,6 +23,8 @@ export const BEGRIFFE: Record<string, [string, string]> = {
   commit: ['Commit', 'Ein gespeicherter Arbeitsstand im Projekt (Git). Jeder Worker committet auf seinem eigenen Zweig.'],
   pruefung: ['Prüfung', 'Eine Lieferung zählt erst, wenn der Prüfer sie unabhängig geprüft hat (PASS).'],
   tempo: ['Tempo', 'Wie schnell das 5-h-Fenster gerade voll wird, gemessen über die letzte Stunde. Eine Schätzung, keine Garantie.'],
+  stufe1: ['Stufe 1', 'Eine kleine, rücknehmbare Anpassung, die Fat Man selbst übernimmt und protokolliert, etwa die Verbrauchsschätzung oder den Teamvorschlag für den nächsten Start. Im Bereich Lernen kannst du sie zurücknehmen.'],
+  lernen: ['Lernen', 'Nach jedem Projekt wertet Fat Man ohne KI aus, was passiert ist: Durchsatz, Nacharbeit, Leerlauf, Verbrauch. Daraus schlägt er die Besetzung für das nächste Projekt vor und misst, ob frühere Änderungen gewirkt haben.'],
   grenze: ['Grenze', 'Ab diesem Verbrauch im 5-h-Fenster vergibt der Taskmanager keine neuen Aufträge an Rollen auf dem Konto. Ohne eigene Projektregel (z. B. P-001 in der CLAUDE.md des Projekts) gilt Grundregel 16: 70 %.'],
 };
 

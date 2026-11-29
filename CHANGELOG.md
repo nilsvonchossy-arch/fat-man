@@ -8,6 +8,14 @@
 - Verbrauch je Konto (fm_verbrauch.py, codex-verbrauch.py), Schutzvorlage gegen Lesen von Anmeldedaten gehärtet (R-011).
 - Lücken aus dem Hackathon (29.11.2026): Die Brücke erkennt ein erschöpftes Antigravity-Kontingent („Third-party quota reached … Resets in …“) auf dem Bildschirm, legt `verbrauch/agy/aktuell.json` mit 100 % und Reset-Zeit ab und meldet den Auftrag als blockiert (`auftrag_blockiert`) statt als fertig. Eine Codex-Rolle in der Ansicht „Agent command center“ oder mit hängender Eingabe (`agent_prompt_stalled`) gilt als „nicht erreichbar“, mit Hinweis für Nils; der Leitstand zeigt das an der Rolle und unter „Wartet auf dich“. Der Leitstand zeigt die Kontingentgrenze, die je Projekt gilt (Projektregel wie P-001 in der CLAUDE.md, sonst Grundregel 16 mit 70 %), statt fest 90 %.
 
+- **AP11 Selbstverbesserung nach jedem Projekt** (`docs/AP11-selbstverbesserung.md`, Kandidat R-020):
+  - `fm_lernen.py` + `fm-auswertung.py` (ohne KI): Projektauswertung aus Brücke, Rückgaben, Register, Verbrauch und Git mit Kennzahlen je Rolle, Konto und Modell (Durchsatz, Nacharbeit, Leerlauf, Fließband, Punkte je Lieferung, Regeln 16/18/19, R-012). Ergebnis in `<steuer>/auswertung/`.
+  - Empfehlungen mit Freigabestufe und Teamvorschlag für das nächste Projekt (Worker mehr/weniger, Modell je Rolle, Prüfer beim anderen Anbieter, Konto-Last, Tester, Fließband, Auftragsschnitt).
+  - Wissen über Projekte in `~/.local/state/fat-man/lernen/`: Verbrauchskalibrierung, Startvorschlag, Wirkungskontrolle übernommener Änderungen, Muster über Projekte mit Kandidat-Entwurf, Vorlagen-Empfehlung nach zwei Projekten.
+  - Brücke: Auswertung bei fertigem Register und auf Anfrage (`fm-auftrag.py auswerten`), Frühwarnung an den Taskmanager.
+  - Leitstand: Bereich „Lernen“. Der Assistent nutzt gemessene Verbrauchswerte, bietet den Startvorschlag an und vermerkt ihn beim Start (`lernen-start.json`).
+  - Rollen: Taskmanager, Orchestrator und Verbesserungsanalyst nutzen die Auswertung; Skill `lernschleife` Schritt 0.
+
 ## 1.0.0 (in Arbeit, noch nicht getaggt)
 
 - Erste Fassung aus der ersten erprobten Einrichtung, verallgemeinert und ohne Projektinhalte.

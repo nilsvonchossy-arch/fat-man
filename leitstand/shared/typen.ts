@@ -97,6 +97,60 @@ export interface Plan {
   grenze5: number;       // keine neuen Aufträge ab x % im 5-h-Fenster
   grenzeWoche: number;   // Stufe 2 ab x % der Woche
   telegram: boolean;
+  /** Kennung des Startvorschlags aus einer Auswertung (AP11), wenn Nils ihn übernommen hat: Grundlage der Wirkungskontrolle. */
+  startvorschlag?: string;
+}
+
+/* ---------- Lernen (AP11): Auswertung, Empfehlungen, Wissen über Projekte ---------- */
+export interface KalibrierWert { pro_stunde: number | null; laufzeit_h: number; projekte: number }
+export interface Kalibrierung { stand?: string; werte: Record<string, KalibrierWert> }
+export interface Startvorschlag {
+  id: string; projekt: string; zeit: string; rollen: Rollenzahl;
+  zuordnung: Record<string, { konto: KontoId; modell: string | null }>;
+  begruendung: string[]; status: 'aktiv' | 'verworfen' | 'zurueckgenommen' | 'unveraendert'; verworfen?: string[];
+}
+export interface Messung { projekt: string; wert: number | null; zeit: string; status: 'gewirkt' | 'ohne_wirkung' | 'offen' }
+export interface Aenderung {
+  id: string; quelle: 'auto' | 'nils'; empfehlung: string; art: string; stufe: number; titel: string; projekt: string; zeit: string;
+  ziel: { kennzahl: string; richtung: 'sinken' | 'steigen'; ausgangswert: number | null } | null;
+  status: 'aktiv' | 'gewirkt' | 'ohne_wirkung' | 'zurueckgenommen'; messungen: Messung[];
+}
+export interface Muster { schluessel: string; titel: string; projekte: string[]; anzahl: number; kandidat: string | null; entwurf: string }
+export interface Wissen {
+  projekte: { id: string; projekt: string; zeit: string; probleme: string[] }[];
+  kalibrierung: Kalibrierung; startvorschlag: Startvorschlag | null; aenderungen: Aenderung[];
+  entscheidungen: Record<string, unknown>; vorlagen: Partial<Record<string, Rollenzahl>>; muster: Muster[];
+}
+export interface Empfehlung {
+  id: string; art: 'start' | 'hinweis' | 'kandidat' | 'vorlage'; stufe: 0 | 1 | 2; sicherheit: 'empfehlung' | 'beobachtung';
+  titel: string; text: string; belege: Record<string, unknown>; kandidat?: string; entwurf?: string;
+}
+export interface RolleKennzahl {
+  name: string; art: RollenArt; konto: KontoId; anbieter: string; modell: string; auftraege: number; geliefert: number;
+  tasks: number; tasks_nacharbeit: number; runden: number; fail: number; dauer_median_min: number | null;
+  anteile: Partial<Record<'arbeitet' | 'wartet' | 'fragt' | 'unerreichbar' | 'kontingent' | 'aus', number>>; punkte: number | null; pro_stunde: number | null;
+}
+export interface Summe {
+  auftraege: number; geliefert: number; tasks_geliefert: number; tasks_nacharbeit: number;
+  erstanlauf_quote: number | null; leerlauf_worker: number | null; punkte_gesamt: number | null; punkte_je_auftrag: number | null;
+  schlange_median_min?: number | null; fliessband_pruef_median_min?: number | null; fliessband_naechster_median_min?: number | null;
+  ziel_blockiert?: number; nicht_erreichbar?: number; register?: { gesamt: number; fertig: number };
+}
+export interface Auswertung {
+  id: string; projekt: string; zeit: string; anlass: string;
+  zeitraum: { von: string | null; bis: string | null; laufzeit_h: number; aktiv_h: number };
+  summe: Summe;
+  rollen: Record<string, RolleKennzahl>;
+  regeln: Record<string, number | null>; probleme: string[]; empfehlungen: Empfehlung[];
+  teamvorschlag: { rollen: Rollenzahl; zuordnung: Record<string, { konto: KontoId; modell: string | null }>; begruendung: string[]; veraendert: boolean };
+  wirkung: { id: string; titel: string; kennzahl: string; ausgangswert: number | null; wert: number | null; status: Messung['status'] }[];
+  grenze: { fuenf: number; regel: string };
+}
+export interface LernenAntwort {
+  projekte: string[];          // Projekte mit Auswertung, neueste zuerst
+  auswertung: Auswertung | null;
+  wissen: Wissen;
+  entschieden: Record<string, 'uebernehmen' | 'verwerfen'>; // Empfehlung -> Entscheidung von Nils (für diese Auswertung)
 }
 
 export interface StartErgebnis { ok: boolean; trocken: boolean; schritte: string[]; ausgabe: string; fehler?: string }

@@ -5,6 +5,7 @@ import { Brett } from './Brett.tsx';
 import { teile, useJetzt, useLage, useServerAlt } from './daten.ts';
 import { Hilfe } from './Hilfe.tsx';
 import { Kontingente } from './Kontingente.tsx';
+import { Lernen } from './Lernen.tsx';
 import { Protokolle } from './Protokolle.tsx';
 import { Start } from './Start.tsx';
 
@@ -24,7 +25,7 @@ function useHash(): string {
 
 const BEREICHE: { id: string; name: string }[] = [
   { id: 'start', name: 'Übersicht' }, { id: 'brett', name: 'Auftragsbrett' }, { id: 'kontingente', name: 'Kontingente' },
-  { id: 'protokolle', name: 'Protokolle' }, { id: 'hilfe', name: 'Hilfe' },
+  { id: 'protokolle', name: 'Protokolle' }, { id: 'lernen', name: 'Lernen' }, { id: 'hilfe', name: 'Hilfe' },
 ];
 
 export function App() {
@@ -75,6 +76,7 @@ export function App() {
           : bereich === 'brett' ? <Brett lage={lage} teil={teil} />
           : bereich === 'kontingente' ? <Kontingente lage={lage} teil={teil} jetzt={jetzt} />
           : bereich === 'protokolle' ? <Protokolle lage={lage} teil={teil} jetzt={jetzt} />
+          : bereich === 'lernen' ? <Lernen lage={lage} teil={teil} />
           : bereich === 'hilfe' ? <Hilfe />
           : <Start lage={lage} verbunden={verbunden} jetzt={jetzt} teil={teil} />}
       </main>

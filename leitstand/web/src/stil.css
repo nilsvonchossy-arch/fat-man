@@ -640,3 +640,60 @@ kbd { display: inline-block; min-width: 22px; padding: 4px 8px; border-radius: 6
 @media (max-width: 480px) {
   .nav-schmal { flex-wrap: wrap; overflow-x: visible; }
 }
+
+/* ---------- Lernen (AP11) ---------- */
+.leise { color: var(--text-3); font-size: 13px; }
+.panel-head .panel-knopf { margin-left: auto; }
+.lern-meldung { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 13.5px; }
+.kennzahlen { list-style: none; margin: 0 20px 16px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.kennzahlen li { display: grid; gap: 4px; padding: 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; }
+.kennzahlen b { font: 640 22px/1.15 var(--font-display); font-variant-numeric: tabular-nums; }
+.tabelle-rahmen { overflow-x: auto; margin: 0 20px; }
+.rollen-tabelle, .kal-tabelle { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+.rollen-tabelle th, .kal-tabelle th { text-align: left; font-weight: 600; color: var(--text-2); padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rollen-tabelle td, .kal-tabelle td { padding: 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; vertical-align: middle; }
+.rollen-tabelle td:nth-child(5) { min-width: 140px; width: 30%; }
+.anteile { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-3); gap: 1px; }
+.anteile i, .leg-anteil { display: block; min-width: 2px; }
+.anteile i[data-k="arbeitet"], .leg-anteil[data-k="arbeitet"] { background: var(--knopf-arbeitet); }
+.anteile i[data-k="wartet"], .leg-anteil[data-k="wartet"] { background: var(--text-3); opacity: 0.55; }
+.anteile i[data-k="fragt"], .leg-anteil[data-k="fragt"] { background: var(--wait); }
+.anteile i[data-k="unerreichbar"], .leg-anteil[data-k="unerreichbar"], .anteile i[data-k="kontingent"], .leg-anteil[data-k="kontingent"] { background: var(--stop); }
+.legend .leg-anteil { width: 10px; height: 10px; border-radius: 3px; }
+.panel > .legend-links { margin: 8px 20px 16px; }
+.lern-raster { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; margin: 20px 0; align-items: start; }
+.empf-liste, .wirkung-liste, .muster-liste, .begruendung { list-style: none; margin: 0; padding: 0; }
+.empf { display: grid; gap: 6px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.empf p { margin: 0; color: var(--text-2); font-size: 14px; }
+.empf pre { white-space: pre-wrap; font-size: 12.5px; background: var(--surface-2); padding: 8px; border-radius: 8px; }
+.empf-kopf { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.stufe { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); }
+.stufe.s1 { border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok); }
+.stufe.s2 { border-color: var(--wait); color: var(--wait-ink); background: var(--wait-soft); }
+.stufe.beob { font-weight: 500; }
+.empf-stand { margin-left: auto; font-size: 12.5px; color: var(--text-3); }
+.empf-knoepfe { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.team-vorschlag { display: grid; gap: 12px; padding: 0 20px 20px; }
+.team-vorschlag .tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.begruendung li { font-size: 13.5px; color: var(--text-2); padding: 4px 0 4px 14px; position: relative; }
+.begruendung li::before { content: ""; position: absolute; left: 0; top: 12px; width: 6px; height: 2px; background: var(--text-3); }
+.sv-stand { margin: 0; font-size: 13px; color: var(--text-2); }
+.wissen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding: 0 20px 20px; }
+.wissen h3 { margin: 4px 0 8px; font-size: 13.5px; font-weight: 620; color: var(--text-2); }
+.wissen .opt { margin-top: 12px; }
+.wirkung-liste li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.wirkung-liste li[data-status="zurueckgenommen"] { opacity: 0.6; }
+.wirkung-liste small, .muster-liste small { display: block; color: var(--text-3); font-size: 12.5px; }
+.muster-liste li { padding: 8px 0; border-top: 1px solid var(--line); }
+.lern-vorschlag { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); }
+.lern-vorschlag.gewaehlt { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.lern-vorschlag p { margin: 4px 0 8px; font-size: 13.5px; color: var(--text-2); }
+.lern-vorschlag .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 1024px) {
+  .lern-raster, .wissen { grid-template-columns: minmax(0, 1fr); }
+  .kennzahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .lern-vorschlag { grid-template-columns: minmax(0, 1fr); }
+  .wirkung-liste li { grid-template-columns: minmax(0, 1fr); }
+}

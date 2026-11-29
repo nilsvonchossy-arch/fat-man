@@ -1,0 +1,492 @@
+"""Tests für die Selbstverbesserung (AP11): Auswertung, Empfehlungen, Teamvorschlag, Wissen über Projekte, Wirkungskontrolle,
+Muster, Vorlagen, Entscheidungen, Frühwarnung, Kommandozeile. Ohne KI, mit erfundenen Beispielprojekten nach dem Muster von A09.
+
+Aufruf in Ubuntu:  python3 -m unittest discover -s /mnt/c/dev/fat-man/tests/wsl -v
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+WURZEL = os.path.dirname(os.path.dirname(HIER))
+WSL = os.path.join(WURZEL, "werkzeuge", "wsl")
+sys.path.insert(0, WSL)
+
+
+def lade(dateiname, modulname):
+    spec = importlib.util.spec_from_file_location(modulname, os.path.join(WSL, dateiname))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+fl = lade("fm_lernen.py", "fm_lernen")
+T0 = time.mktime((2026, 11, 29, 13, 0, 0, 0, 0, -1))
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t))
+
+
+def lies(pfad):
+    with open(pfad, encoding="utf-8") as f:
+        return f.read()
+
+
+def git(*args, cwd, env=None):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
+                          env={**os.environ, **(env or {})}).stdout.strip()
+
+
+class Projekt:
+    """Erfundener Steuerordner mit allem, was die Brücke und die Rollen schreiben."""
+
+    def __init__(self, wurzel, name, team, t0=T0, claude_md=None):
+        self.name, self.t0, self.n = name, t0, 0
+        self.repo = os.path.join(wurzel, "projekte", name)
+        self.steuer = self.repo + "-control"
+        self.b = os.path.join(self.steuer, "bruecke")
+        for u in ("antworten", "erledigt"):
+            os.makedirs(os.path.join(self.b, u), exist_ok=True)
+        os.makedirs(os.path.join(self.steuer, "rueckgaben"), exist_ok=True)
+        os.makedirs(self.repo, exist_ok=True)
+        git("init", "-q", "-b", "main", cwd=self.repo)
+        git("-c", "user.name=t", "-c", "user.email=t@l", "commit", "-q", "--allow-empty", "-m", "init", cwd=self.repo)
+        if claude_md:
+            with open(os.path.join(self.repo, "CLAUDE.md"), "w", encoding="utf-8") as f:
+                f.write(claude_md)
+        mitglieder = {}
+        for name_r, (rolle, konto, modell) in team.items():
+            m = {"rolle": rolle, "konto": konto, "modell": modell, "pane_id": f"w9:{name_r}", "darf_committen": rolle == "developer",
+                 "ordner": self.repo}
+            if rolle == "developer":
+                wt = f"{self.repo}-{name_r}"
+                git("worktree", "add", "-q", "-b", f"agent/{name_r}", wt, "main", cwd=self.repo)
+                m["ordner"] = wt
+            mitglieder[name_r] = m
+        self.team = mitglieder
+        with open(os.path.join(self.b, "team.json"), "w", encoding="utf-8") as f:
+            json.dump({"projekt": name, "erstellt": iso(t0), "mitglieder": mitglieder}, f)
+        for n in mitglieder:
+            self.zustand(0, n, "idle")
+
+    def t(self, minuten):
+        return self.t0 + minuten * 60
+
+    def ereignis(self, minuten, art, **felder):
+        with open(os.path.join(self.b, "ereignisse.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"zeit": iso(self.t(minuten)), "art": art, **felder}, ensure_ascii=False) + "\n")
+
+    def zustand(self, minuten, name, status):
+        self.ereignis(minuten, "zustand", name=name, status=status)
+
+    def auftrag(self, an, task, start, dauer, ok=True, warte=0, text_len=600, status="idle", fehler=None):
+        aid = f"A{self.n:03d}-{task}-{an}"
+        self.n += 1
+        with open(os.path.join(self.b, "erledigt", f"{aid}.json"), "w", encoding="utf-8") as f:
+            json.dump({"an": an, "task_id": task, "text": "x" * text_len, "erstellt": iso(self.t(start - warte))}, f)
+        antwort = {"id": aid, "an": an, "task_id": task, "konto": self.team[an]["konto"], "zugestellt": iso(self.t(start)),
+                   "status": status, "ok": ok, "rueckgabe": f"{self.steuer}/rueckgaben/{task}.md" if ok else None,
+                   "zeit_start": iso(self.t(start)), "zeit_ende": iso(self.t(start + dauer))}
+        if fehler:
+            antwort.update(fehler=fehler, zugestellt=None)
+        with open(os.path.join(self.b, "antworten", f"{aid}.json"), "w", encoding="utf-8") as f:
+            json.dump(antwort, f)
+        self.ereignis(start - warte, "anfrage_angenommen", id=aid, an=an, task_id=task)
+        if not fehler:
+            self.zustand(start, an, "working")
+            self.zustand(start + dauer, an, "idle")
+        art = "auftrag_blockiert" if status in ("blockiert", "nicht-erreichbar") else "auftrag_fertig"
+        self.ereignis(start + dauer, art, id=aid, an=an, task_id=task, status=status, rueckgabe=ok)
+        return aid
+
+    def rueckgabe(self, task, rolle, minuten, status="geliefert", text=""):
+        ziel = os.path.join(self.steuer, "rueckgaben", f"{task}.md")
+        if os.path.exists(ziel):
+            os.makedirs(os.path.join(self.steuer, "rueckgaben", "aeltere"), exist_ok=True)
+            shutil.move(ziel, os.path.join(self.steuer, "rueckgaben", "aeltere", f"{task}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self.t(minuten)))}.md"))
+        konto = self.team.get(rolle.split("/")[0], {}).get("konto", "konto2")
+        with open(ziel, "w", encoding="utf-8") as f:
+            f.write(f"<!-- eingesammelt von der Fat-Man-Brücke {iso(self.t(minuten))} aus /x/.fm/rueckgaben/{task}.md (Rolle {rolle}, Konto {konto}) -->\n"
+                    f"Projekt / task_id / run_id: {self.name} / {task} / r1\nStatus: {status}\n{text}\n"
+                    "Kurze Lernauswertung (Ziel, Ergebnis, ...): Ziel erreicht, keine neue Regel nötig\n")
+
+    def verbrauch(self, konto, punkte, reset_min=300):
+        os.makedirs(os.path.join(self.steuer, "verbrauch", konto), exist_ok=True)
+        with open(os.path.join(self.steuer, "verbrauch", konto, "log.jsonl"), "a", encoding="utf-8") as f:
+            for minuten, prozent, rolle in punkte:
+                f.write(json.dumps({"zeit": iso(self.t(minuten)), "rolle": rolle, "konto": konto, "fuenf_stunden_prozent": prozent,
+                                    "fuenf_stunden_reset": int(self.t(reset_min)), "woche_prozent": 30.0, "woche_reset": int(self.t(5000))}) + "\n")
+
+    def commit(self, worker, minuten):
+        wt = self.team[worker]["ordner"]
+        datum = f"{int(self.t(minuten))} +0000"
+        with open(os.path.join(wt, f"d{minuten}.txt"), "w") as f:
+            f.write("x")
+        git("add", "-A", cwd=wt)
+        git("-c", "user.name=t", "-c", "user.email=t@l", "commit", "-q", "-m", f"c{minuten}", cwd=wt,
+            env={"GIT_AUTHOR_DATE": datum, "GIT_COMMITTER_DATE": datum})
+
+    def register(self, tasks):
+        with open(os.path.join(self.steuer, "tasks.json"), "w", encoding="utf-8") as f:
+            json.dump({"tasks": [{"task_id": t, "status": s} for t, s in tasks.items()]}, f)
+
+    def lernen_start(self, startvorschlag):
+        with open(os.path.join(self.steuer, "lernen-start.json"), "w", encoding="utf-8") as f:
+            json.dump({"startvorschlag": startvorschlag}, f)
+
+
+def kassenbuch(wurzel):
+    """Wie A09: 7 Aufträge, 2 Worker (Codex, Claude), Prüfer auf Claude, T5 mit Prüf-FAIL und Nacharbeit, Konto 2 über 70 %."""
+    p = Projekt(wurzel, "kassenbuch", {
+        "orchestrator": ("orchestrator", "konto2", "opus"), "taskmanager": ("taskmanager", "konto2", "sonnet"),
+        "worker-1": ("developer", "codex", "gpt-6.2-sol"), "worker-2": ("developer", "konto2", "sonnet"),
+        "pruefer": ("reviewer", "konto2", "opus")})
+    w1 = [("T1", 10, 20), ("T3", 35, 20), ("T5", 60, 25), ("T5", 100, 15), ("T7", 120, 20)]
+    w2 = [("T2", 10, 15), ("T4", 70, 15), ("T6", 110, 15)]
+    for task, s, d in w1:
+        p.auftrag("worker-1", task, s, d)
+        p.rueckgabe(task, "worker-1", s + d)
+        p.ereignis(s + d + 1, "commit", name="worker-1", commit="abc")
+    for task, s, d in w2:
+        p.auftrag("worker-2", task, s, d)
+        p.rueckgabe(task, "worker-2", s + d)
+        if task != "T6":  # T6 ohne Commit (Regel 18)
+            p.commit("worker-2", s + d)
+    for task, s, d, urteil in [("T1", 32, 5, "PASS"), ("T2", 26, 4, "PASS"), ("T3", 58, 5, "PASS"), ("T4", 88, 4, "PASS"),
+                               ("T5", 90, 5, "FAIL"), ("T5", 117, 3, "PASS"), ("T6", 127, 3, "PASS"), ("T7", 142, 3, "PASS")]:
+        p.auftrag("pruefer", f"{task}-P", s, d)
+        p.rueckgabe(task, "pruefer/orchestrator", s + d, "Nacharbeit nötig" if urteil == "FAIL" else "geliefert", f"Ergebnis: {urteil}")
+    p.verbrauch("konto2", [(0, 50, "taskmanager"), (25, 54, "worker-2"), (30, 56, "pruefer"), (60, 60, "pruefer"), (85, 66, "worker-2"),
+                           (100, 72, "pruefer"), (125, 75, "worker-2"), (145, 77, "pruefer")])
+    p.verbrauch("codex", [(0, 5, "worker-1"), (30, 8, "worker-1"), (60, 11, "worker-1"), (100, 14, "worker-1"), (140, 17, "worker-1")])
+    p.register({f"T{i}": "abgenommen" for i in range(1, 8)})
+    with open(os.path.join(p.steuer, "decisions.md"), "w", encoding="utf-8") as f:
+        f.write("- 2026-11-29 D-001 (Stufe 0): angelegt\n- 2026-11-29 D-002 (Stufe 1): T5 nach T3\n- 2026-11-29 D-003 (Stufe 1): Widerspruch\n")
+    return p
+
+
+def rezepte(wurzel, t0):
+    """Folgeprojekt: 1 Worker auf Codex, fast ohne Leerlauf; Prüfer ebenfalls Codex (Regel 19 verletzt)."""
+    p = Projekt(wurzel, "rezepte", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "codex", "gpt-6.2-sol"),
+                                    "pruefer": ("reviewer", "codex", "gpt-6.2-sol")}, t0=t0)
+    for i, s in enumerate((0, 22, 42), 1):
+        p.auftrag("worker-1", f"R{i}", s, 20 if i == 1 else 18)
+        p.rueckgabe(f"R{i}", "worker-1", s + 20)
+        p.commit("worker-1", s + 18)
+        p.auftrag("pruefer", f"R{i}-P", s + 21, 3)
+        p.rueckgabe(f"R{i}", "pruefer", s + 24, "geliefert", "Ergebnis: PASS")
+    p.verbrauch("codex", [(0, 20, "worker-1"), (20, 23, "worker-1"), (24, 24, "pruefer"), (40, 27, "worker-1"), (44, 28, "pruefer"),
+                          (60, 31, "worker-1"), (64, 32, "pruefer")])
+    p.register({"R1": "fertig", "R2": "fertig", "R3": "fertig"})
+    return p
+
+
+class Grund(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fml-", dir="/tmp")
+        self.zustand = os.path.join(self.tmp, "zustand")
+        self.alt = os.environ.pop("FM_ZUSTAND", None)
+
+    def tearDown(self):
+        if self.alt is not None:
+            os.environ["FM_ZUSTAND"] = self.alt
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def wissen(self, datei):
+        return fl.lies_json(os.path.join(self.zustand, "lernen", datei))
+
+
+class TestKennzahlen(Grund):
+    def test_beispielprojekt_wie_von_hand_gerechnet(self):
+        p = kassenbuch(self.tmp)
+        kz = fl.kennzahlen(fl.lies_projekt(p.steuer))
+        s = kz["summe"]
+        self.assertEqual((s["auftraege"], s["geliefert"], s["tasks_geliefert"], s["tasks_nacharbeit"]), (16, 16, 7, 1))
+        self.assertAlmostEqual(s["erstanlauf_quote"], 6 / 7, places=2)
+        # aktiv 10 -> 145 min: worker-2 arbeitet 45 min (wartet 90/135), worker-1 100 min (wartet 35/135)
+        self.assertAlmostEqual(kz["rollen"]["worker-2"]["anteile"]["wartet"], 90 / 135, places=2)
+        self.assertAlmostEqual(kz["rollen"]["worker-1"]["anteile"]["arbeitet"], 100 / 135, places=2)
+        self.assertAlmostEqual(s["leerlauf_worker"], (90 / 135 + 35 / 135) / 2, places=2)
+        self.assertEqual(kz["rollen"]["worker-1"]["runden"], 1)
+        self.assertEqual(kz["rollen"]["worker-1"]["fail"], 1)
+        self.assertEqual(kz["rollen"]["worker-1"]["tasks_nacharbeit"], 1)
+        self.assertEqual(s["fliessband_pruef_median_min"], 2.0)          # geliefert -> Prüfauftrag
+        self.assertEqual(s["fliessband_naechster_median_min"], 20.0)     # Median aus worker-1 (5) und worker-2 (35)
+        # Verbrauch: Konto 2 50 -> 77 = 27 Punkte (worker-2 13, Prüfer 14), Codex 5 -> 17 = 12 Punkte
+        self.assertEqual(kz["konten"]["konto2"]["punkte"], 27.0)
+        self.assertEqual(kz["konten"]["codex"]["punkte"], 12.0)
+        self.assertEqual((kz["rollen"]["worker-2"]["punkte"], kz["rollen"]["pruefer"]["punkte"], kz["rollen"]["worker-1"]["punkte"]), (13.0, 14.0, 12.0))
+        self.assertEqual(s["punkte_gesamt"], 39.0)
+        self.assertAlmostEqual(s["punkte_je_auftrag"], 39 / 16, places=2)
+        self.assertEqual(kz["konten"]["konto2"]["zeit_ueber_grenze_min"], 45.0)  # 72 % ab Minute 100 bis zum Ende 145
+        self.assertAlmostEqual(kz["zeitraum"]["laufzeit_h"], 145 / 60, places=2)
+        sonnet = next(m for m in kz["modelle"] if m["modell"] == "sonnet" and m["art"] == "worker")
+        self.assertAlmostEqual(sonnet["pro_stunde"], 13 / (145 / 60), places=1)
+        tm = next(m for m in kz["modelle"] if m["art"] == "taskmanager")
+        self.assertIsNone(tm["pro_stunde"], "ohne eigenen Messwert keine Schätzung")
+        # Regeln: Prüfung beim selben Anbieter bei den 3 Aufträgen von worker-2, T6 ohne Commit, 4 Aufträge an Konto 2 über 70 %
+        self.assertEqual(kz["regeln"], {"r16_auftrag_ueber_grenze": 4, "r18_rueckgabe_ohne_commit": 1, "r19_gleicher_anbieter": 3, "r012_ziel_blockiert": 0})
+        self.assertEqual(kz["eskalationen"]["entscheidungen"], {"0": 1, "1": 2})
+        self.assertEqual(kz["grenze"]["regel"], "Grundregel 16")
+
+    def test_worker_ohne_wartezeit_zaehlt_als_null_leerlauf(self):
+        # Fund aus dem Leitstand-Test: ein Worker, der durchgehend arbeitet, hat keinen Anteil „wartet“
+        p = Projekt(self.tmp, "voll", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "codex", "gpt-6.2-sol"),
+                                       "worker-2": ("developer", "konto2", "sonnet")})
+        for i in range(3):
+            p.auftrag("worker-1", f"V{i}", i * 20, 20)
+        p.auftrag("worker-2", "W1", 0, 5)
+        p.auftrag("worker-2", "W2", 55, 5)
+        kz = fl.kennzahlen(fl.lies_projekt(p.steuer, mit_git=False))
+        self.assertNotIn("wartet", kz["rollen"]["worker-1"]["anteile"])
+        self.assertAlmostEqual(kz["summe"]["leerlauf_worker"], (0 + 50 / 60) / 2, places=2)
+
+    def test_leeres_und_kaputtes_projekt_stuerzt_nicht(self):
+        steuer = os.path.join(self.tmp, "projekte", "leer-control")
+        os.makedirs(os.path.join(steuer, "bruecke"))
+        with open(os.path.join(steuer, "bruecke", "ereignisse.jsonl"), "w") as f:
+            f.write("kaputt\n{\"zeit\": \"quatsch\"}\n")
+        a = fl.auswerten(steuer, zustand=self.zustand)
+        self.assertEqual(a["summe"]["auftraege"], 0)
+        self.assertIsNone(a["summe"]["erstanlauf_quote"])
+        self.assertTrue(os.path.exists(a["dateien"]["md"]))
+
+    def test_grenze_gemeinsame_faelle_mit_dem_leitstand(self):
+        faelle = json.loads(lies(os.path.join(WURZEL, "tests", "gemeinsam", "grenzen-faelle.json")))["faelle"]
+        for c in faelle:
+            g = fl.grenze_aus_regeln(c["text"])
+            self.assertEqual((g["fuenf"], g["stufe2_fuenf"], g["stufe2_woche"], g["regel"]),
+                             (c["fuenf"], c["stufe2Fuenf"], c["stufe2Woche"], c["regel"]), c["name"])
+
+
+class TestEmpfehlungen(Grund):
+    def test_rollenverteilung_wird_optimiert(self):
+        p = kassenbuch(self.tmp)
+        a = fl.auswerten(p.steuer, zustand=self.zustand)
+        ids = {e["id"]: e for e in a["empfehlungen"]}
+        self.assertEqual(ids["worker-weniger"]["stufe"], 1)
+        self.assertEqual(ids["worker-weniger"]["sicherheit"], "empfehlung")
+        self.assertIn("pruefer-anbieter", ids)
+        self.assertIn("konto-last", ids)
+        self.assertEqual(ids["fliessband"]["kandidat"], "R-002")
+        self.assertIn("regel18", ids)
+        self.assertIn("regel16", ids)
+        tv = a["teamvorschlag"]
+        self.assertTrue(tv["veraendert"])
+        self.assertEqual(tv["rollen"]["worker"], 1)
+        self.assertNotIn("worker-2", tv["zuordnung"])
+        self.assertEqual(tv["zuordnung"]["pruefer"], {"konto": "codex", "modell": "gpt-6.2-sol"}, "Prüfer zum anderen Anbieter (Regel 19)")
+        self.assertEqual(set(a["probleme"]), {"leerlauf_hoch", "fliessband_wartet", "kontingent_limit", "regel16_verletzt",
+                                              "pruefer_gleicher_anbieter", "rueckgabe_ohne_commit"})
+        # Stufe 1: Startvorschlag und Kalibrierung übernimmt Fat Man selbst, mit Protokoll
+        sv = self.wissen("startvorschlag.json")
+        self.assertEqual((sv["id"], sv["status"], sv["rollen"]["worker"]), (a["id"], "aktiv", 1))
+        kal = self.wissen("kalibrierung.json")["werte"]
+        self.assertAlmostEqual(kal["claude|sonnet"]["pro_stunde"], 13 / (145 / 60), places=1)
+        self.assertAlmostEqual(kal["codex|gpt-6.2-sol"]["pro_stunde"], 12 / (145 / 60), places=1)
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.zustand, "lernen", "protokoll.jsonl")).splitlines()]
+        self.assertEqual(arten[:2], ["kalibriert", "startvorschlag"])
+        # Bericht
+        md = lies(a["dateien"]["md"])
+        for teil in ("# Projektauswertung kassenbuch", "## Teamvorschlag für das nächste Projekt", "Ein Worker weniger", "Regel 19 (Prüfung beim selben Anbieter): 3",
+                     "Stufe 1, übernimmt Fat Man"):
+            self.assertIn(teil, md)
+        self.assertEqual(fl.lies_json(os.path.join(p.steuer, "auswertung", "letzte.json"))["id"], a["id"])
+
+    def test_zweite_auswertung_ersetzt_automatische_aenderungen(self):
+        p = kassenbuch(self.tmp)
+        a1 = fl.auswerten(p.steuer, anlass="meilenstein", zustand=self.zustand, jetzt=T0 + 3 * 3600)
+        a2 = fl.auswerten(p.steuer, anlass="projektende", zustand=self.zustand, jetzt=T0 + 4 * 3600)
+        liste = self.wissen("aenderungen.json")["liste"]
+        self.assertEqual(sorted(c["empfehlung"] for c in liste), ["konto-last", "pruefer-anbieter", "worker-weniger"])
+        self.assertTrue(all(c["id"].startswith(a2["id"]) for c in liste), "nur die neueste Auswertung zählt")
+        self.assertNotEqual(a1["id"], a2["id"])
+        self.assertEqual(self.wissen("startvorschlag.json")["id"], a2["id"])
+
+    def test_wenig_daten_nur_beobachtung(self):
+        p = Projekt(self.tmp, "mini", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "konto2", "sonnet"),
+                                       "worker-2": ("developer", "konto2", "sonnet")})
+        p.auftrag("worker-1", "M1", 0, 10)
+        p.auftrag("worker-2", "M2", 50, 10)
+        a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
+        e = next(x for x in a["empfehlungen"] if x["id"] == "worker-weniger")
+        self.assertEqual(e["sicherheit"], "beobachtung")
+        self.assertFalse(a["teamvorschlag"]["veraendert"], "Beobachtungen ändern den Teamvorschlag nicht")
+        self.assertIsNone(self.wissen("startvorschlag.json"))
+
+    def test_modell_staerker_bei_viel_nacharbeit(self):
+        p = Projekt(self.tmp, "schwer", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "konto2", "haiku"),
+                                         "pruefer": ("reviewer", "codex", "gpt-6.2-sol")})
+        for i in range(3):
+            p.auftrag("worker-1", f"S{i}", i * 40, 15)
+            p.auftrag("worker-1", f"S{i}", i * 40 + 20, 10)  # jede Aufgabe zweimal: Nacharbeit
+        a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
+        e = next(x for x in a["empfehlungen"] if x["id"].startswith("modell-staerker"))
+        self.assertEqual(e["sicherheit"], "empfehlung")
+        self.assertEqual(a["teamvorschlag"]["zuordnung"]["worker-1"]["modell"], "opus")
+
+
+class TestLernenUeberProjekte(Grund):
+    def test_wirkung_muster_und_kalibrierung_im_folgeprojekt(self):
+        k = kassenbuch(self.tmp)
+        a1 = fl.auswerten(k.steuer, zustand=self.zustand)
+        aenderungen = {c["empfehlung"]: c for c in self.wissen("aenderungen.json")["liste"]}
+        self.assertEqual(set(aenderungen), {"worker-weniger", "pruefer-anbieter", "konto-last"})
+        self.assertAlmostEqual(aenderungen["worker-weniger"]["ziel"]["ausgangswert"], a1["summe"]["leerlauf_worker"], places=3)
+        # Folgeprojekt, mit dem Startvorschlag gestartet
+        r = rezepte(self.tmp, T0 + 86400)
+        r.lernen_start(a1["id"])
+        a2 = fl.auswerten(r.steuer, zustand=self.zustand)
+        w = {x["id"].split("/")[1]: x for x in a2["wirkung"]}
+        self.assertEqual(w["worker-weniger"]["status"], "gewirkt")        # Leerlauf 0,46 -> 0,13
+        self.assertEqual(w["pruefer-anbieter"]["status"], "ohne_wirkung")  # Regel 19 wieder 3-mal verletzt
+        self.assertEqual(w["konto-last"]["status"], "gewirkt")             # keine Zeit über der Grenze
+        liste = {c["empfehlung"]: c for c in self.wissen("aenderungen.json")["liste"] if c["projekt"] == "kassenbuch"}
+        self.assertEqual(liste["pruefer-anbieter"]["status"], "ohne_wirkung")
+        md = lies(a2["dateien"]["md"])
+        self.assertIn("## Wirkung früherer Änderungen", md)
+        # Muster über zwei Projekte -> Regelkandidat (Stufe 2)
+        muster = {m["schluessel"]: m for m in self.wissen("muster.json")["muster"]}
+        self.assertEqual(muster["pruefer_gleicher_anbieter"]["projekte"], ["kassenbuch", "rezepte"])
+        e = next(x for x in a2["empfehlungen"] if x["id"] == "muster-pruefer_gleicher_anbieter")
+        self.assertEqual((e["stufe"], e["art"]), (2, "kandidat"))
+        self.assertIn("Regeltext (Vorschlag)", e["entwurf"])
+        # Kalibrierung über beide Projekte nach Rollenstunden gewichtet
+        kal = self.wissen("kalibrierung.json")["werte"]["codex|gpt-6.2-sol"]
+        self.assertEqual(kal["projekte"], 2)
+        self.assertAlmostEqual(kal["pro_stunde"], (12 + 12) / (145 / 60 + 2 * 66 / 60), places=1)
+        # Ein drittes Projekt ohne Startvorschlag misst die Startvorschlag-Änderungen nicht
+        r3 = rezepte(os.path.join(self.tmp, "drei"), T0 + 2 * 86400)
+        a3 = fl.auswerten(r3.steuer, zustand=self.zustand)
+        self.assertFalse([x for x in a3["wirkung"] if x["id"].startswith(a1["id"])])
+
+    def test_vorlage_anpassen_nach_zwei_projekten(self):
+        for name, t0 in (("alpha", T0), ("beta", T0 + 86400)):
+            p = Projekt(self.tmp, name, {"orchestrator": ("orchestrator", "konto2", "opus"), "taskmanager": ("taskmanager", "konto2", "sonnet"),
+                                         "worker-1": ("developer", "codex", "gpt-6.2-sol"), "worker-2": ("developer", "konto2", "sonnet"),
+                                         "pruefer": ("reviewer", "codex", "gpt-6.2-sol"), "tester": ("tester", "codex", "gpt-6-luna")}, t0=t0)
+            for i in range(3):
+                p.auftrag("worker-1", f"A{i}", i * 20, 19)
+                p.auftrag("worker-2", f"B{i}", i * 20, 19)
+            a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
+        self.assertEqual(a["teamvorschlag"]["rollen"]["tester"], 0)
+        e = next(x for x in a["empfehlungen"] if x["id"] == "vorlage-standard")
+        self.assertEqual((e["stufe"], e["vorlage"]["standard"]["tester"]), (2, 0))
+        self.assertIn("tester 1 → 0", e["titel"])
+        fl.entscheiden(p.steuer, "vorlage-standard", "uebernehmen", zustand=self.zustand)
+        self.assertEqual(self.wissen("vorlagen.json")["standard"]["tester"], 0)
+        c = next(x for x in self.wissen("aenderungen.json")["liste"] if x["empfehlung"] == "vorlage-standard")
+        fl.zuruecknehmen(c["id"], zustand=self.zustand)
+        self.assertNotIn("standard", self.wissen("vorlagen.json"))
+
+
+class TestEntscheidungen(Grund):
+    def test_verwerfen_uebernehmen_zuruecknehmen(self):
+        p = kassenbuch(self.tmp)
+        a = fl.auswerten(p.steuer, zustand=self.zustand)
+        # Nils verwirft „ein Worker weniger“: Startvorschlag ohne diese Änderung neu, Änderung zurückgenommen
+        fl.entscheiden(p.steuer, "worker-weniger", "verwerfen", zustand=self.zustand)
+        sv = self.wissen("startvorschlag.json")
+        self.assertEqual((sv["rollen"]["worker"], sv["verworfen"]), (2, ["worker-weniger"]))
+        self.assertEqual(sv["zuordnung"]["pruefer"]["konto"], "codex", "die anderen Änderungen bleiben")
+        status = {c["empfehlung"]: c["status"] for c in self.wissen("aenderungen.json")["liste"]}
+        self.assertEqual(status["worker-weniger"], "zurueckgenommen")
+        # und übernimmt sie doch
+        fl.entscheiden(p.steuer, "worker-weniger", "uebernehmen", zustand=self.zustand)
+        sv = self.wissen("startvorschlag.json")
+        self.assertEqual((sv["rollen"]["worker"], sv["verworfen"], sv["von"]), (1, [], "Nils"))
+        ent = self.wissen("entscheidungen.json")
+        self.assertEqual(ent[f"{a['id']}/worker-weniger"]["aktion"], "uebernehmen")
+        # Rücknahme einer Änderung berechnet den Startvorschlag neu
+        c = next(x for x in self.wissen("aenderungen.json")["liste"] if x["empfehlung"] == "pruefer-anbieter")
+        fl.zuruecknehmen(c["id"], zustand=self.zustand)
+        self.assertEqual(self.wissen("startvorschlag.json")["zuordnung"]["pruefer"]["konto"], "konto2")
+        # ganzen Teamvorschlag verwerfen
+        fl.entscheiden(p.steuer, "teamvorschlag", "verwerfen", zustand=self.zustand)
+        self.assertEqual(self.wissen("startvorschlag.json")["status"], "verworfen")
+        self.assertTrue(all(c["status"] == "zurueckgenommen" for c in self.wissen("aenderungen.json")["liste"]))
+        # Kalibrierung abschalten und wieder an
+        fl.kalibrierung_schalten(False, zustand=self.zustand)
+        self.assertTrue(self.wissen("entscheidungen.json")["kalibrierung_aus"])
+        fl.kalibrierung_schalten(True, zustand=self.zustand)
+        self.assertFalse(self.wissen("entscheidungen.json")["kalibrierung_aus"])
+        with self.assertRaises(ValueError):
+            fl.entscheiden(p.steuer, "gibt-es-nicht", "uebernehmen", zustand=self.zustand)
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.zustand, "lernen", "protokoll.jsonl")).splitlines()]
+        self.assertIn("verwerfen", arten)
+        self.assertIn("zurueckgenommen", arten)
+
+    def test_kandidat_freigeben_legt_entwurf_ab(self):
+        k = kassenbuch(self.tmp)
+        fl.auswerten(k.steuer, zustand=self.zustand)
+        r = rezepte(self.tmp, T0 + 86400)
+        fl.auswerten(r.steuer, zustand=self.zustand)
+        fl.entscheiden(r.steuer, "muster-pruefer_gleicher_anbieter", "uebernehmen", zustand=self.zustand)
+        entwurf = lies(os.path.join(self.zustand, "lernen", "entwuerfe", "muster-pruefer_gleicher_anbieter.md"))
+        self.assertIn("von Nils im Leitstand freigegeben", entwurf)
+        self.assertIn("Regelkandidat (Entwurf)", entwurf)
+
+
+class TestFruehwarnung(Grund):
+    def test_leerlauf_nacharbeit_grenze(self):
+        p = Projekt(self.tmp, "laufend", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "codex", "gpt-6.2-sol"),
+                                          "worker-2": ("developer", "konto2", "sonnet")})
+        p.register({"L1": "fertig", "L2": "offen", "L3": "in arbeit"})
+        for s in (0, 20, 40):
+            p.auftrag("worker-1", "L1", s, 10)            # dritte Runde
+        p.verbrauch("konto2", [(0, 60, "taskmanager"), (50, 80, "taskmanager")])
+        p.auftrag("worker-2", "L3", 55, 5)                # Auftrag an Konto 2 bei 80 %
+        jetzt = p.t(100)
+        w = dict(fl.fruehwarnungen(p.steuer, jetzt=jetzt))
+        schluessel = sorted(w)
+        self.assertTrue(any(k.startswith("leerlauf:worker-1") for k in schluessel), schluessel)  # wartet seit Minute 50
+        self.assertTrue(any(k.startswith("nacharbeit:L1:3") for k in schluessel))
+        self.assertTrue(any(k.startswith("grenze:konto2") for k in schluessel) is False, "Auftrag liegt mehr als 30 min zurück")
+        w = dict(fl.fruehwarnungen(p.steuer, jetzt=p.t(70)))
+        self.assertTrue(any(k.startswith("grenze:konto2") for k in w))
+        # wartet ein Auftrag auf den Worker, ist es kein Leerlauf
+        w = dict(fl.fruehwarnungen(p.steuer, jetzt=jetzt, wartend={"worker-1": 1, "worker-2": 1}))
+        self.assertFalse([k for k in w if k.startswith("leerlauf")])
+        p.register({"L1": "fertig", "L2": "fertig", "L3": "fertig"})
+        self.assertFalse([k for k in dict(fl.fruehwarnungen(p.steuer, jetzt=jetzt)) if k.startswith("leerlauf")], "nichts offen, kein Leerlauf")
+        self.assertEqual(fl.register_fertig(p.steuer)[0], True)
+
+
+class TestKommandozeile(Grund):
+    def lauf(self, *args):
+        r = subprocess.run([sys.executable, os.path.join(WSL, "fm-auswertung.py"), "--zustand", self.zustand, *args],
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout, r.stderr
+
+    def test_auswerten_wissen_entscheiden(self):
+        p = kassenbuch(self.tmp)
+        code, out, err = self.lauf("auswerten", "--steuer", p.steuer, "--anlass", "projektende")
+        self.assertEqual(code, 0, err)
+        erg = json.loads(out)
+        self.assertTrue(erg["ok"])
+        self.assertIn("7 Aufträge geliefert", erg["kurz"])
+        self.assertTrue(os.path.exists(erg["bericht"]))
+        code, out, _ = self.lauf("wissen")
+        w = json.loads(out)
+        self.assertEqual(w["projekte"][0]["projekt"], "kassenbuch")
+        self.assertIn("claude|opus", w["kalibrierung"]["werte"])
+        code, out, _ = self.lauf("entscheiden", "--steuer", p.steuer, "--empfehlung", "tester-weg", "--aktion", "uebernehmen")
+        self.assertEqual(code, 2)
+        self.assertIn("gibt es in der letzten Auswertung nicht", json.loads(out)["fehler"])
+        code, out, _ = self.lauf("kalibrierung", "--aus")
+        self.assertEqual(code, 0)
+        os.makedirs(os.path.join(self.tmp, "projekte", "jub-trainer-control"))
+        code, _, err = self.lauf("auswerten", "--steuer", os.path.join(self.tmp, "projekte", "jub-trainer-control"))
+        self.assertNotEqual(code, 0)
+        self.assertIn("Little Boy", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

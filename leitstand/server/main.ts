@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { API_STAND, kurzLage } from '../shared/logik.ts';
 import type { Plan, Vorlage } from '../shared/typen.ts';
-import { DEMO_PROJEKTE, demoBrett, demoKonten, demoLageVoll, demoPauseSetzen, demoProtokoll, demoRueckgabe, demoVerlauf } from './demo.ts';
+import { DEMO_PROJEKTE, demoBrett, demoKonten, demoLageVoll, demoLernen, demoLernenAktion, demoPauseSetzen, demoProtokoll, demoRueckgabe, demoVerlauf } from './demo.ts';
+import { type LernAktion, lernenAktion, lernenLesen } from './lernen.ts';
 import { brett, konten, lage, pauseSetzen, projekte, protokoll, rueckgabe, umgebung, verlauf } from './quellen.ts';
 import { starte } from './teamstart.ts';
 
@@ -78,6 +79,20 @@ async function api(req: http.IncomingMessage, res: http.ServerResponse, pfad: st
     const k = await koerper<{ projekt?: unknown; pausiert?: unknown }>(req);
     if (typeof k?.projekt !== 'string' || typeof k.pausiert !== 'boolean') return json(res, 400, { fehler: 'projekt und pausiert fehlen.' });
     const r = DEMO ? demoPauseSetzen(k.projekt, k.pausiert) : pauseSetzen(u, k.projekt, k.pausiert);
+    return json(res, r.ok ? 200 : 400, r);
+  }
+  // AP11 Lernen: lesen frei (eigener Host), schreiben nur mit X-Fat-Man: 1 über fm-auswertung.py (einziger Schreiber des Wissens)
+  if (req.method === 'GET' && pfad === '/api/lernen') {
+    const p = q.get('projekt') || null;
+    const l = DEMO ? demoLernen(p) : lernenLesen(u, ZUSTAND, p);
+    return l ? json(res, 200, l) : json(res, 404, { fehler: 'Projekt nicht gefunden.' });
+  }
+  const LERN_ROUTEN: Record<string, LernAktion['aktion']> = { '/api/lernen/auswerten': 'auswerten', '/api/lernen/entscheiden': 'entscheiden', '/api/lernen/zuruecknehmen': 'zuruecknehmen', '/api/lernen/kalibrierung': 'kalibrierung' };
+  if (req.method === 'POST' && LERN_ROUTEN[pfad]) {
+    const k = await koerper<Record<string, unknown>>(req);
+    if (!k || typeof k !== 'object') return json(res, 400, { fehler: 'Daten fehlen.' });
+    const a = { ...k, aktion: LERN_ROUTEN[pfad] } as LernAktion;
+    const r = DEMO ? demoLernenAktion(a) : await lernenAktion(u, ZUSTAND, a);
     return json(res, r.ok ? 200 : 400, r);
   }
   if (req.method === 'GET' && pfad === '/api/lage') return json(res, 200, await holeLage());

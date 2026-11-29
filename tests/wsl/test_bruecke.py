@@ -364,6 +364,92 @@ class TestBildschirmZustaende(Grund):
         return ScheinFehler(code, meldung)
 
 
+class TestLernen(Grund):
+    """AP11: Die Brücke wertet das Projekt am Ende einmal aus, auf Anfrage des Taskmanagers und meldet Frühwarnungen einmal."""
+
+    def setUp(self):
+        super().setUp()
+        self.alt_zustand = os.environ.get("FM_ZUSTAND")
+        os.environ["FM_ZUSTAND"] = os.path.join(self.tmp, "zustand")  # nie das echte Wissen unter ~/.local/state
+
+    def tearDown(self):
+        if self.alt_zustand is None:
+            os.environ.pop("FM_ZUSTAND", None)
+        else:
+            os.environ["FM_ZUSTAND"] = self.alt_zustand
+        super().tearDown()
+
+    def register(self, **tasks):
+        schreib(os.path.join(self.steuer, "tasks.json"), json.dumps({"tasks": [{"task_id": t, "status": s} for t, s in tasks.items()]}))
+
+    def arten(self):
+        return [json.loads(z)["art"] for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()]
+
+    def tm_meldungen(self):
+        return [t for p, t in self.herdr.prompts if p == "w1:p1"]
+
+    def test_auswertung_am_projektende_genau_einmal(self):
+        self.herdr.bei_prompt = lambda pane, text: "idle"
+        self.anfrage("L1", an="worker-1", task_id="T-1", text="x")
+        self.antwort("L1")
+        self.register(**{"T-1": "abgenommen", "T-2": "done"})
+        self.br.runde()
+        a = lies_json(os.path.join(self.steuer, "auswertung", "letzte.json"))
+        self.assertEqual((a["projekt"], a["anlass"]), ("p", "projektende"))
+        self.assertTrue(os.path.exists(a["dateien"]["md"]))
+        self.assertEqual(self.arten().count("auswertung"), 1)
+        self.assertTrue(any("ausgewertet" in h["title"] for h in self.herdr.hinweise))
+        self.assertIn("Projektauswertung: auswertung/", self.tm_meldungen()[-1])
+        self.assertIn("Skill lernschleife", self.tm_meldungen()[-1])
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "zustand", "lernen", "projekte.jsonl")))
+        self.br.runde()
+        self.assertEqual(self.arten().count("auswertung"), 1, "gleicher Stand: keine zweite Auswertung")
+        self.register(**{"T-1": "abgenommen", "T-2": "done", "T-3": "fertig"})
+        self.br.runde()
+        self.assertEqual(self.arten().count("auswertung"), 2, "neuer Stand des Registers: neue Auswertung")
+
+    def test_offenes_register_wertet_nicht_aus(self):
+        self.register(**{"T-1": "abgenommen", "T-2": "in arbeit"})
+        self.br.runde()
+        self.assertNotIn("auswertung", self.arten())
+
+    def test_auswertung_auf_anfrage_des_taskmanagers(self):
+        r = subprocess.run([sys.executable, os.path.join(WSL, "fm-auftrag.py"), "--steuer", self.steuer, "auswerten", "--anlass", "meilenstein"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        anfrage = os.path.join(self.steuer, "bruecke", "auswertung-anfrage.json")
+        self.alt_machen(anfrage)
+        self.br.runde()
+        erg = lies_json(os.path.join(self.steuer, "bruecke", "auswertung-ergebnis.json"))
+        self.assertTrue(erg["ok"], erg)
+        self.assertEqual(erg["anlass"], "meilenstein")
+        self.assertTrue(erg["bericht"].startswith("auswertung/"))
+        self.assertFalse(os.path.exists(anfrage))
+        self.assertIn("Auswertung (meilenstein) liegt vor", self.tm_meldungen()[-1])
+        schreib(anfrage, json.dumps({"anlass": "alles-loeschen"}))
+        self.alt_machen(anfrage)
+        self.br.runde()
+        erg = lies_json(os.path.join(self.steuer, "bruecke", "auswertung-ergebnis.json"))
+        self.assertFalse(erg["ok"])
+        self.assertIn("unbekannt", erg["fehler"])
+
+    def test_fruehwarnung_nur_einmal(self):
+        self.register(**{"T-1": "fertig", "T-2": "offen"})
+        self.br.zustand = {"taskmanager": "idle", "worker-1": "idle", "pruefer": "idle", "orchestrator": "kein-agent"}
+        alt = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(time.time() - 40 * 60))
+        with open(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"zeit": alt, "art": "zustand", "name": "worker-1", "status": "idle"}) + "\n")
+        self.br.lernen_takt = 0
+        self.br.runde()
+        warn = [t for t in self.tm_meldungen() if "Frühwarnung" in t]
+        self.assertEqual(len(warn), 1)
+        self.assertIn("worker-1 wartet seit 40 min ohne Auftrag", warn[0])
+        self.br.runde()
+        self.assertEqual(len([t for t in self.tm_meldungen() if "Frühwarnung" in t]), 1, "jeder Hinweis nur einmal")
+        self.assertTrue(lies_json(os.path.join(self.steuer, "bruecke", "fruehwarnungen.json")))
+        self.assertEqual(self.arten().count("fruehwarnung"), 1)
+
+
 class TestPause(Grund):
     def test_pause_haelt_neue_auftraege_an_und_fortsetzen_nimmt_wieder_an(self):
         pause = os.path.join(self.steuer, "bruecke", "pause.json")

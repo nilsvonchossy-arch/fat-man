@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { instanzen, MAX_WORKER, pruefHinweis, pruefePlan, schaetzung, verbrauchUnbekannt, VORLAGEN, vorschlagZuordnung } from '../../shared/logik.ts';
-import type { Konto, KontoId, Plan, Projekt, RollenArt, StartErgebnis, Vorlage } from '../../shared/typen.ts';
+import { instanzen, MAX_WORKER, planAusStartvorschlag, pruefHinweis, pruefePlan, schaetzung, schaetzungGemessen, verbrauchUnbekannt, VORLAGEN, vorlagenMitWissen, vorschlagZuordnung } from '../../shared/logik.ts';
+import type { Konto, KontoId, LernenAntwort, Plan, Projekt, RollenArt, StartErgebnis, Vorlage, Wissen } from '../../shared/typen.ts';
 import { Begriff, Icon, Magnet } from './bausteine.tsx';
 import { hole, sende } from './daten.ts';
 import { modellName, ROLLEN, SCHRITTE } from './texte.ts';
@@ -21,11 +21,18 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
   const [hinweisWeg, setHinweisWeg] = useState(false);
   const [ergebnis, setErgebnis] = useState<StartErgebnis | null>(null);
   const [startet, setStartet] = useState(false);
+  const [wissen, setWissen] = useState<Wissen | null>(null);
   const gesehen = useRef(new Set<string>());
 
   useEffect(() => {
     hole<Projekt[]>('/api/projekte').then((p) => { setProjekte(p); setPlan((x) => (x.projekt || !p.length ? x : { ...x, projekt: p[0].name })); }).catch(() => setProjekte([]));
     hole<Vorlage[]>('/api/vorlagen').then(setEigene).catch(() => setEigene([]));
+    // AP11: gemessener Verbrauch, Startvorschlag und übernommene Vorlagen aus dem Lernen
+    hole<LernenAntwort>('/api/lernen').then((l) => {
+      setWissen(l.wissen);
+      const gelernt = l.wissen.vorlagen?.[startPlan().vorlage];
+      if (gelernt) setPlan((x) => (x.vorlage === startPlan().vorlage && JSON.stringify(x.rollen) === JSON.stringify(startPlan().rollen) ? { ...x, rollen: { ...gelernt }, zuordnung: {} } : x));
+    }).catch(() => setWissen(null));
   }, []);
 
   // Vorschlag für neue Rolleninstanzen ergänzen, vorhandene Wahl bleibt
@@ -41,7 +48,10 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
   const setze = (teil: Partial<Plan>) => setPlan((x) => ({ ...x, ...teil }));
   const inst = instanzen(plan.rollen);
   const konto = (id: KontoId) => konten.find((k) => k.id === id);
-  const alleVorlagen = [...VORLAGEN, ...eigene];
+  const vorlagen = vorlagenMitWissen(wissen?.vorlagen);
+  const alleVorlagen = [...vorlagen, ...eigene];
+  const kal = wissen && wissen.entscheidungen?.kalibrierung_aus !== true ? wissen.kalibrierung : null;
+  const sv = wissen?.startvorschlag?.status === 'aktiv' ? wissen.startvorschlag : null;
   const fehler = useMemo(() => pruefePlan(plan, konten), [plan, konten]);
   const projektFehler = !plan.projekt ? 'Bitte ein Projekt wählen oder einen Namen eingeben.'
     : !NAME_OK.test(plan.projekt) ? 'Name: nur Kleinbuchstaben, Ziffern und Bindestrich, 2 bis 41 Zeichen.'
@@ -49,7 +59,12 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
   const weiterGesperrt = (schritt === 1 && !!projektFehler) || (schritt === 4 && inst.some((i) => !plan.zuordnung[i.key]));
 
   function waehleVorlage(v: Vorlage) {
-    setPlan((x) => ({ ...x, vorlage: v.id, rollen: { ...v.rollen }, zuordnung: {} }));
+    setPlan((x) => ({ ...x, vorlage: v.id, rollen: { ...v.rollen }, zuordnung: {}, startvorschlag: undefined }));
+  }
+  function nimmVorschlag() {
+    if (!sv) return;
+    const p = planAusStartvorschlag(sv, konten);
+    setPlan((x) => ({ ...x, vorlage: 'gelernt', rollen: p.rollen, zuordnung: p.zuordnung, startvorschlag: sv.id }));
   }
   function aendereRolle(r: RollenArt, n: number) {
     setPlan((x) => {
@@ -69,7 +84,8 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
     } finally { setStartet(false); }
   }
 
-  const je = schaetzung(plan);
+  const je = schaetzung(plan, kal);
+  const gemessen = (id: KontoId) => schaetzungGemessen(plan, id, kal);
   const tafel = (
     <aside className="panel tafel" aria-label="Team-Tafel">
       <h3>Deine Team-Tafel</h3>
@@ -92,14 +108,14 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
           const knapp = nach >= plan.grenze5;
           return (
             <div className="est-row" key={id} data-konto={id}>
-              <div className="lbl"><b>{k.name}</b><span>{verbrauchUnbekannt(k.id) ? 'noch nicht messbar, vorsichtig ' : ''}ca. {Math.round(v || 0)} % / Stunde</span></div>
+              <div className="lbl"><b>{k.name}</b><span>{verbrauchUnbekannt(k.id) ? 'noch nicht messbar, vorsichtig ' : gemessen(k.id) ? 'gemessen, ' : ''}ca. {Math.round(v || 0)} % / Stunde</span></div>
               <div className="est-bar" title={`jetzt ${Math.round(jetzt)} %, nach einer Stunde ca. ${Math.round(nach)} %`}>
                 <i style={{ transform: `scaleX(${nach / 100})`, background: `linear-gradient(to right, var(--text-3) 0 ${nach ? (jetzt / nach) * 100 : 0}%, ${knapp ? 'var(--wait)' : 'var(--ink)'} ${nach ? (jetzt / nach) * 100 : 0}% 100%)` }} />
               </div>
             </div>
           );
         })}
-        <small>Grau: schon verbraucht. Dunkel: grob geschätzt nach einer Stunde mit diesem Team. Die Schätzung wird mit echten Messungen genauer.</small>
+        <small>Grau: schon verbraucht. Dunkel: nach einer Stunde mit diesem Team, {Object.keys(je).some((id) => gemessen(id as KontoId)) ? 'aus Messwerten deiner früheren Projekte, wo es sie gibt, sonst grob geschätzt.' : 'grob geschätzt. Die Schätzung wird mit jedem ausgewerteten Projekt genauer.'}</small>
       </div>
     </aside>
   );
@@ -132,13 +148,24 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
   } else if (schritt === 2) {
     const karte = (v: Vorlage) => (
       <button key={v.id} className="choice" role="radio" aria-checked={plan.vorlage === v.id} onClick={() => waehleVorlage(v)}>
-        <b>{v.name}</b><small>{v.text}</small>
+        <b>{v.name}</b><small>{v.text}{(v as { angepasst?: boolean }).angepasst ? ' Aus deinen Projekten angepasst.' : ''}</small>
         <span className="tags">{(Object.entries(v.rollen) as [RollenArt, number][]).filter(([, n]) => n).map(([r, n]) => <Magnet key={r} rolle={r} label={n > 1 ? `${n} × ${ROLLEN[r].name}` : ROLLEN[r].name} />)}</span>
       </button>);
     inhalt = (<>
       <h2>Wie groß soll das Team sein?</h2>
       <p className="lead">Eine Vorlage ist nur der Anfang. Im nächsten Schritt kannst du jede Rolle anpassen.</p>
-      <div className="choices three" role="radiogroup" aria-label="Vorlage">{VORLAGEN.map(karte)}</div>
+      {sv ? (
+        <div className={`lern-vorschlag${plan.startvorschlag === sv.id ? ' gewaehlt' : ''}`} data-testid="startvorschlag">
+          <Icon n="bulb" />
+          <div>
+            <b>Aus deinen Projekten gelernt</b>
+            <p>Vorschlag aus der Auswertung von {sv.projekt}. {sv.begruendung.slice(0, 2).join(' ')}</p>
+            <span className="tags">{instanzen(planAusStartvorschlag(sv, konten).rollen).map((i) => { const z = sv.zuordnung[i.key]; const k = z && konto(z.konto); return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz}${z.modell ? `, ${modellName(z.modell, k.modelle)}` : ''}` : 'offen'} />; })}</span>
+          </div>
+          {plan.startvorschlag === sv.id ? <span className="pflicht" role="status">Übernommen. Im Schritt Anbieter kannst du alles ändern.</span>
+            : <button className="btn btn-primary" onClick={nimmVorschlag}>Vorschlag übernehmen</button>}
+        </div>) : null}
+      <div className="choices three" role="radiogroup" aria-label="Vorlage">{vorlagen.map(karte)}</div>
       <div className="subhead">Deine Vorlagen</div>
       {eigene.length ? <div className="choices" role="radiogroup" aria-label="Eigene Vorlagen">{eigene.map(karte)}</div>
         : <p className="empty-ok" style={{ margin: 0 }}>Noch keine. Im nächsten Schritt kannst du deine Zusammenstellung als Vorlage speichern.</p>}
@@ -206,10 +233,11 @@ export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[
       <p className="lead">Prüf kurz die Angaben. Mit „Team starten“ öffnet Fat Man alle Rollen im Hintergrund und zeigt sie dir in einem Terminalfenster.</p>
       <dl className="sum">
         <div className="sum-row"><dt>Projekt</dt><dd>{plan.projekt}{plan.neu ? ` (neu, ${ARTEN.find(([a]) => a === plan.art)?.[1]})` : ''}</dd></div>
-        <div className="sum-row"><dt>Vorlage</dt><dd>{v ? v.name : 'angepasst'}</dd></div>
+        <div className="sum-row"><dt>Vorlage</dt><dd>{plan.vorlage === 'gelernt' ? 'aus deinen Projekten gelernt' : v ? v.name : 'angepasst'}</dd></div>
+        {plan.startvorschlag ? <div className="sum-row"><dt>Lernen</dt><dd>Startvorschlag aus der Auswertung {plan.startvorschlag}. Nach diesem Projekt misst Fat Man, ob die Änderungen gewirkt haben.</dd></div> : null}
         <div className="sum-row"><dt>Team</dt><dd><span className="tags">{inst.map((i) => { const z = plan.zuordnung[i.key]; const k = z && konto(z.konto); return <Magnet key={i.key} rolle={i.rolle} label={i.rolle === 'worker' ? i.key : ROLLEN[i.rolle].name} sub={k ? `${k.kurz}, ${modellName(z.modell, k.modelle)}` : 'offen'} />; })}</span></dd></div>
         <div className="sum-row"><dt>Grenzen</dt><dd>Keine neuen Aufträge ab {plan.grenze5} % im 5-h-Fenster, Rückfrage ab {plan.grenzeWoche} % der Woche</dd></div>
-        <div className="sum-row"><dt>Verbrauch</dt><dd>{Object.entries(je).map(([id, x]) => `${konto(id as KontoId)?.name}: ca. ${Math.round(x || 0)} % pro Stunde${verbrauchUnbekannt(id as KontoId) ? ' (noch nicht messbar, vorsichtig geschätzt)' : ''}`).join('; ')}</dd></div>
+        <div className="sum-row"><dt>Verbrauch</dt><dd>{Object.entries(je).map(([id, x]) => `${konto(id as KontoId)?.name}: ca. ${Math.round(x || 0)} % pro Stunde${verbrauchUnbekannt(id as KontoId) ? ' (noch nicht messbar, vorsichtig geschätzt)' : gemessen(id as KontoId) ? ' (gemessen)' : ''}`).join('; ')}</dd></div>
         <div className="sum-row"><dt>Benachrichtigung</dt><dd>Leitstand{plan.telegram ? ' und Telegram' : ''}</dd></div>
       </dl>
       {fehler.length ? <ul className="fehlerliste" role="alert">{fehler.map((f) => <li key={f}>{f}</li>)}</ul> : null}
