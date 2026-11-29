@@ -23,6 +23,7 @@ export const BEGRIFFE: Record<string, [string, string]> = {
   commit: ['Commit', 'Ein gespeicherter Arbeitsstand im Projekt (Git). Jeder Worker committet auf seinem eigenen Zweig.'],
   pruefung: ['Prüfung', 'Eine Lieferung zählt erst, wenn der Prüfer sie unabhängig geprüft hat (PASS).'],
   tempo: ['Tempo', 'Wie schnell das 5-h-Fenster gerade voll wird, gemessen über die letzte Stunde. Eine Schätzung, keine Garantie.'],
+  grenze: ['Grenze', 'Ab diesem Verbrauch im 5-h-Fenster vergibt der Taskmanager keine neuen Aufträge an Rollen auf dem Konto. Ohne eigene Projektregel (z. B. P-001 in der CLAUDE.md des Projekts) gilt Grundregel 16: 70 %.'],
 };
 
 /** Spalten des Auftragsbretts: Reihenfolge = Weg eines Auftrags. */
@@ -41,7 +42,7 @@ export const EREIGNIS_ARTEN: { id: 'alle' | import('../../shared/typen.ts').Erei
 
 export const SCHRITTE = ['Projekt', 'Vorlage', 'Rollen', 'Anbieter & Modell', 'Grenzen', 'Zusammenfassung'];
 
-export const ZUSTAND_TEXT = { arbeitet: 'arbeitet', wartet: 'wartet', fragt: 'fragt dich', pause: 'pausiert', aus: 'läuft nicht', unbekannt: 'unbekannt' } as const;
+export const ZUSTAND_TEXT = { arbeitet: 'arbeitet', wartet: 'wartet', fragt: 'fragt dich', unerreichbar: 'nicht erreichbar', kontingent: 'Kontingent erschöpft', pause: 'pausiert', aus: 'läuft nicht', unbekannt: 'unbekannt' } as const;
 
 export function rollenLabel(name: string, rolle: RollenArt): string {
   return rolle === 'worker' ? name : ROLLEN[rolle].name;

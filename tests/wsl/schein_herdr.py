@@ -1,12 +1,20 @@
 """Schein-herdr-Server für Tests: spricht dieselben JSON-Zeilen wie herdr (Protokoll 22) über einen Unix-Socket.
 
 Er simuliert Agenten in Bereichen. `agent.prompt` merkt sich den Text. Mit `bei_prompt` lässt sich
-festlegen, was der „Agent“ tut, z. B. eine Rückgabedatei schreiben.
+festlegen, was der „Agent“ tut, z. B. eine Rückgabedatei schreiben. Gibt `bei_prompt` ein ScheinFehler-Objekt
+zurück, antwortet herdr mit diesem Fehler (z. B. agent_prompt_stalled).
 """
 import json
 import os
 import socket
 import threading
+
+
+class ScheinFehler(Exception):
+    def __init__(self, code, meldung=""):
+        super().__init__(f"{code}: {meldung}")
+        self.code = code
+        self.meldung = meldung
 
 
 class ScheinHerdr:
@@ -57,6 +65,8 @@ class ScheinHerdr:
             antwort = {"id": anfrage["id"], "result": ergebnis}
         except KeyError as e:
             antwort = {"id": anfrage["id"], "error": {"code": "agent_not_found", "message": f"agent target {e} not found"}}
+        except ScheinFehler as e:
+            antwort = {"id": anfrage["id"], "error": {"code": e.code, "message": e.meldung}}
         c.sendall((json.dumps(antwort) + "\n").encode())
         c.close()
 
@@ -81,7 +91,10 @@ class ScheinHerdr:
             self.agenten[ziel]  # KeyError, wenn kein Agent
             self.prompts.append((ziel, p["text"]))
             if p.get("wait") is not None and self.bei_prompt:
-                self.agenten[ziel]["agent_status"] = self.bei_prompt(ziel, p["text"]) or "idle"
+                ergebnis = self.bei_prompt(ziel, p["text"])
+                if isinstance(ergebnis, ScheinFehler):
+                    raise ergebnis
+                self.agenten[ziel]["agent_status"] = ergebnis or "idle"
             return {"type": "agent_prompt", "agent": self._info(ziel)}
         if m == "pane.read":
             return {"type": "pane_read", "read": {"text": self.bildschirm.get(p["pane_id"], "")}}

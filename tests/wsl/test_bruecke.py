@@ -202,6 +202,168 @@ class TestAnfragen(Grund):
         self.assertEqual(reihenfolge, [("start", "T-a"), ("ende", "T-a"), ("start", "T-b"), ("ende", "T-b")])
 
 
+QUOTA = ("✦ Working on the task …\n Third-party quota reached. Please switch to Gemini models to\n continue. Resets in 167h 12m.\n"
+         " > Type your message")
+COMMAND_CENTER = "  Agent command center\n  ▸ worker-3  idle   thread 7\n    review     done\n  enter open · n new"
+
+
+class TestBildschirmZustaende(Grund):
+    """Was herdr nicht meldet: Antigravity-Kontingent erschöpft, Codex in „Agent command center“, hängende Eingabe."""
+
+    def setUp(self):
+        super().setUp()
+        self.agy_ordner = self.repo + "-worker-2"
+        os.makedirs(os.path.join(self.agy_ordner, ".fm", "rueckgaben"))
+        self.br.team["mitglieder"]["worker-2"] = {"rolle": "developer", "konto": "agy", "ordner": self.agy_ordner,
+                                                  "pane_id": "w1:p5", "darf_committen": True}
+        self.herdr.agent("w1:p5", "worker-2", art="agy")
+
+    def ereignisse(self):
+        return [json.loads(z) for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()]
+
+    def agy_stand(self):
+        return lies_json(os.path.join(self.steuer, "verbrauch", "agy", "aktuell.json"))
+
+    def test_reset_zeit_aus_der_meldung(self):
+        self.assertEqual(self.hd.kontingent_in(QUOTA)["reset_s"], 167 * 3600 + 12 * 60)
+        self.assertIn("Third-party quota reached", self.hd.kontingent_in(QUOTA)["meldung"])
+        self.assertEqual(self.hd.reset_sekunden("Resets in 167h…"), 167 * 3600)
+        self.assertEqual(self.hd.reset_sekunden("resets in 6d 23h"), 6 * 86400 + 23 * 3600)
+        self.assertEqual(self.hd.reset_sekunden("Resets in 2 hours 5 minutes."), 2 * 3600 + 300)
+        self.assertEqual(self.hd.reset_sekunden("Resets in 45m, try /model 2x"), 45 * 60)
+        self.assertIsNone(self.hd.reset_sekunden("Resets soon"))
+        self.assertIsNone(self.hd.kontingent_in("Third-party quota reached.")["reset_s"])
+        self.assertIsNone(self.hd.kontingent_in("quota exceeded in test_limits.py"), "allgemeine Wörter nur mit Reset-Angabe")
+        self.assertIsNone(self.hd.kontingent_in("Alles gut, Tests grün"))
+
+    def test_agy_kontingent_nach_auftrag_blockiert_statt_fertig(self):
+        def kontingent_weg(pane, text):
+            self.herdr.bildschirm[pane] = QUOTA
+            return "idle"
+        self.herdr.bei_prompt = kontingent_weg
+        vorher = time.time()
+        self.anfrage("K1", an="worker-2", task_id="T-K1", text="Baue etwas.")
+        a = self.antwort("K1")
+        self.assertEqual((a["status"], a["fehler"], a["ok"]), ("blockiert", "kontingent_erschoepft", False))
+        self.assertIn("Third-party quota reached", a["meldung"])
+        self.assertIn("anderen Konto", a["hinweis"])
+        self.assertAlmostEqual(a["reset"], vorher + 167 * 3600 + 12 * 60, delta=60)
+        self.assertIn("quota reached", lies(a["bildschirm"]))
+        # Verbrauch wie ein Messwert: 100 % mit Reset, über 5 h entfernt also auch die Woche voll
+        s = self.agy_stand()
+        self.assertEqual((s["konto"], s["quelle"], s["fuenf_stunden_prozent"], s["woche_prozent"]), ("agy", "bildschirm", 100.0, 100.0))
+        self.assertEqual(s["fuenf_stunden_reset"], a["reset"])
+        self.assertEqual(s["woche_reset"], a["reset"])
+        self.assertIn("agy", lies_json(os.path.join(self.steuer, "verbrauch", "uebersicht.json"))["konten"])
+        self.assertTrue(lies(os.path.join(self.steuer, "verbrauch", "agy", "log.jsonl")).strip())
+        e = [x for x in self.ereignisse() if x.get("id") == "K1"]
+        self.assertEqual([x["art"] for x in e if x["art"].startswith("auftrag_")], ["auftrag_blockiert"], "nicht als fertig verbuchen")
+        self.assertEqual(e[-1]["grund"], "kontingent_erschoepft")
+        # Lagebild: Zustand „kontingent“, Reset bleibt beim Wiederlesen stehen (kein Weiterwandern), ein Ereignis
+        self.br.lagebild()
+        time.sleep(1.1)
+        self.br.lagebild()
+        st = lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-2"]
+        self.assertEqual(st["status"], "kontingent")
+        self.assertIn("Gemini (Antigravity)", st["grund"])
+        self.assertEqual(self.agy_stand()["fuenf_stunden_reset"], a["reset"])
+        self.assertEqual(len([x for x in self.ereignisse() if x["art"] == "kontingent_erschoepft"]), 1)
+        self.assertTrue(any("Kontingent" in h["title"] for h in self.herdr.hinweise))
+        # Meldung an den Taskmanager: blockiert, nicht fertig, anderes Konto
+        self.br.runde()
+        m = [t for p, t in self.herdr.prompts if p == "w1:p1"][-1]
+        self.assertIn("Auftrag K1 (T-K1 an worker-2): blockiert, nicht fertig", m)
+        self.assertIn("Regel 16", m)
+
+    def test_agy_mit_sichtbarer_kontingentmeldung_bekommt_nichts(self):
+        self.herdr.bildschirm["w1:p5"] = QUOTA
+        self.anfrage("K2", an="worker-2", task_id="T-K2", text="x")
+        a = self.antwort("K2")
+        self.assertEqual(a["status"], "blockiert")
+        self.assertIsNone(a["zugestellt"])
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p5"], "nichts in ein erschöpftes Konto tippen")
+        self.assertEqual(self.agy_stand()["fuenf_stunden_prozent"], 100.0)
+
+    def test_agy_mit_rueckgabe_bleibt_fertig(self):
+        def fertig_dann_leer(pane, text):
+            p = os.path.join(self.agy_ordner, ".fm", "rueckgaben", "T-K3.md")
+            schreib(p, "Status: geliefert\n")
+            self.alt_machen(p)
+            self.herdr.bildschirm[pane] = QUOTA  # Kontingent erst nach der Lieferung leer
+            return "idle"
+        self.herdr.bei_prompt = fertig_dann_leer
+        self.anfrage("K3", an="worker-2", task_id="T-K3", text="x")
+        a = self.antwort("K3")
+        self.assertTrue(a["ok"], a)
+        self.assertEqual(a["status"], "idle")
+
+    def test_kontingentwoerter_bei_anderen_rollen_kein_alarm(self):
+        self.herdr.agent("w1:p2", "worker-1", art="codex")
+        self.herdr.bildschirm["w1:p2"] = QUOTA  # Codex zeigt die Wörter z. B. in Code: kein Antigravity-Kontingent
+        self.br.lagebild()
+        st = lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-1"]
+        self.assertEqual(st["status"], "idle")
+        self.assertFalse(os.path.exists(os.path.join(self.steuer, "verbrauch", "agy", "aktuell.json")))
+
+    def test_codex_im_command_center_ist_nicht_erreichbar(self):
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="idle")
+        self.herdr.bildschirm["w1:p2"] = COMMAND_CENTER
+        self.anfrage("C1", an="worker-1", task_id="T-C1", text="x")
+        a = self.antwort("C1")
+        self.assertEqual((a["status"], a["fehler"], a["ok"]), ("nicht-erreichbar", "ziel_nicht_erreichbar", False))
+        self.assertIn("Agent command center", a["meldung"])
+        self.assertIn("Esc", a["hinweis"])
+        self.assertFalse([p for p in self.herdr.prompts if p[0] == "w1:p2"])
+        self.assertEqual([x["grund"] for x in self.ereignisse() if x["art"] == "auftrag_blockiert"], ["ziel_nicht_erreichbar"])
+        st = lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-1"]
+        self.assertEqual(st["status"], "nicht-erreichbar", "nicht „wartet“")
+        self.assertIn("Agent command center", st["grund"])
+        self.assertIn("Eingabefeld", st["hinweis"])
+        self.assertTrue(any("nicht erreichbar" in h["title"] for h in self.herdr.hinweise))
+        time.sleep(0.3)  # Zustell-Faden reiht seine Meldung direkt nach der Antwortdatei ein
+        self.br.runde()
+        m = [t for p, t in self.herdr.prompts if p == "w1:p1"][-1]
+        self.assertIn("nicht zugestellt, Rolle nicht erreichbar", m)
+        # Nils schließt die Ansicht: wieder bereit
+        self.herdr.bildschirm["w1:p2"] = " > Implement {feature}"
+        self.br.lagebild()
+        self.assertEqual(lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-1"]["status"], "idle")
+
+    def test_haengende_eingabe_meldet_nicht_erreichbar(self):
+        stalled = self.herdr_mod_fehler("agent_prompt_stalled", "prompt was not accepted")
+
+        def haengt(pane, text):
+            self.herdr.bildschirm[pane] = COMMAND_CENTER  # erst beim Tippen sichtbar
+            return stalled
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="idle")
+        self.herdr.bei_prompt = haengt
+        self.anfrage("C2", an="worker-1", task_id="T-C2", text="x")
+        a = self.antwort("C2")
+        self.assertEqual((a["status"], a["herdr_fehler"]), ("nicht-erreichbar", "agent_prompt_stalled"))
+        self.assertIn("Agent command center", a["meldung"])
+
+    def test_haengende_eingabe_ohne_erkennbaren_grund(self):
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="idle")
+        self.herdr.bei_prompt = lambda pane, text: self.herdr_mod_fehler("agent_prompt_stalled", "x")
+        self.anfrage("C3", an="worker-1", task_id="T-C3", text="x")
+        a = self.antwort("C3")
+        self.assertEqual(a["status"], "nicht-erreichbar")
+        self.assertIn("agent_prompt_stalled", a["meldung"])
+        self.assertIn("Eingabefeld", a["hinweis"])
+        self.br.lagebild()  # gemerkt, obwohl herdr idle meldet
+        self.assertEqual(lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-1"]["status"], "nicht-erreichbar")
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="working")  # arbeitet wieder: vergessen
+        self.br.lagebild()
+        self.herdr.agent("w1:p2", "worker-1", art="codex", status="idle")
+        self.br.lagebild()
+        self.assertEqual(lies_json(os.path.join(self.steuer, "bruecke", "status.json"))["mitglieder"]["worker-1"]["status"], "idle")
+
+    @staticmethod
+    def herdr_mod_fehler(code, meldung):
+        from schein_herdr import ScheinFehler
+        return ScheinFehler(code, meldung)
+
+
 class TestPause(Grund):
     def test_pause_haelt_neue_auftraege_an_und_fortsetzen_nimmt_wieder_an(self):
         pause = os.path.join(self.steuer, "bruecke", "pause.json")
@@ -316,6 +478,12 @@ class TestVerbrauch(unittest.TestCase):
         self.assertEqual(set(ue["konten"]), {"konto2", "codex"})
         log = lies(os.path.join(self.tmp, "verbrauch", "konto2", "log.jsonl")).splitlines()
         self.assertGreaterEqual(len(log), 2)
+
+    def test_agy_ist_ein_eigenes_konto(self):
+        self.fv.speichere(self.tmp, "agy", {"rolle": "worker-2", "quelle": "bildschirm", "fuenf_stunden_prozent": 100, "fuenf_stunden_reset": 900})
+        self.assertEqual(lies_json(os.path.join(self.tmp, "verbrauch", "agy", "aktuell.json"))["konto"], "agy")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "verbrauch", "konto1")), "agy darf nicht bei Konto 1 landen")
+        self.assertEqual(lies_json(os.path.join(self.tmp, "verbrauch", "uebersicht.json"))["konten"]["agy"]["quelle"], "bildschirm")
 
     def test_codex_rollout_auslesen(self):
         cv = lade("codex-verbrauch.py", "codex_verbrauch")

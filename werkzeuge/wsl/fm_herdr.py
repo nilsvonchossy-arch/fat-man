@@ -11,6 +11,7 @@ Socket nicht (Sandbox, Entscheidung F2).
 import itertools
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -104,12 +105,85 @@ DIALOG_MERKMALE = (
 )
 
 
+def sichtbar(pane_id, sitzung=STANDARD_SITZUNG):
+    """Sichtbarer Bildschirm eines Bereichs (kein Verlauf), Leerraum und Zeilenumbrueche zu einem Leerzeichen."""
+    r = rufe("pane.read", {"pane_id": pane_id, "source": "visible", "lines": 200}, sitzung=sitzung)
+    return " ".join(((r.get("read") or {}).get("text", "")).split())
+
+
+def dialog_in(text):
+    """Gefundenes Dialogmerkmal in einem Bildschirmtext oder None."""
+    t = " ".join(str(text).lower().split())
+    for m in DIALOG_MERKMALE:
+        if m in t:
+            return m
+    return None
+
+
 def dialog_sichtbar(pane_id, sitzung=STANDARD_SITZUNG):
     """Gibt das gefundene Dialogmerkmal zurueck oder None. Nur der sichtbare Bildschirm zaehlt (kein Verlauf)."""
-    r = rufe("pane.read", {"pane_id": pane_id, "source": "visible", "lines": 200}, sitzung=sitzung)
-    text = " ".join(((r.get("read") or {}).get("text", "")).lower().split())
-    for m in DIALOG_MERKMALE:
-        if m in text:
+    return dialog_in(sichtbar(pane_id, sitzung=sitzung))
+
+
+# Antigravity (agy) hat keinen Verbrauchsmesser. Ist sein Kontingent erschoepft, steht das nur auf dem Bildschirm
+# (beobachtet 2026-11-29, Hackathon): "Third-party quota reached. Please switch to Gemini models … Resets in 167h…".
+# herdr meldet die Rolle danach als idle. Nur fuer Antigravity-Rollen pruefen (andere Rollen zeigen solche Woerter
+# vielleicht nur, z. B. in Code).
+KONTINGENT_MERKMAL = "third-party quota reached"
+KONTINGENT_ALLGEMEIN = ("quota reached", "quota exceeded")
+_EINHEIT = re.compile(r"\s*(\d+)\s*([a-zäöü]+)\.?\s*,?", re.I)
+
+
+def reset_sekunden(text):
+    """Dauer aus "Resets in 167h", "Resets in 6d 23h", "resets in 2 hours 5 minutes" in Sekunden, sonst None."""
+    m = re.search(r"resets?\s+in\b(.{0,60})", str(text), re.I)
+    if not m:
+        return None
+    rest, pos, summe = m.group(1), 0, 0
+    for t in _EINHEIT.finditer(rest):
+        if t.start() != pos:
+            break
+        e = t.group(2).lower()
+        if e.startswith(("d", "t")):          # days, Tage
+            faktor = 86400
+        elif e.startswith(("h", "std")):      # h, hours, Std.
+            faktor = 3600
+        elif e.startswith("m") and not e.startswith("mo"):
+            faktor = 60
+        elif e.startswith("s"):
+            faktor = 1
+        else:
+            break
+        summe += int(t.group(1)) * faktor
+        pos = t.end()
+    return summe or None
+
+
+def kontingent_in(text):
+    """Erkennt die Kontingentmeldung von Antigravity. Gibt {"merkmal", "meldung", "reset_s"} oder None zurueck."""
+    flach = " ".join(str(text).split())
+    t = flach.lower()
+    i, merkmal = t.find(KONTINGENT_MERKMAL), KONTINGENT_MERKMAL
+    if i < 0:
+        for m in KONTINGENT_ALLGEMEIN:  # allgemeine Woerter nur zusammen mit einer Reset-Angabe
+            j = t.find(m)
+            if j >= 0 and "resets in" in t[j:j + 300]:
+                i, merkmal = j, m
+                break
+    if i < 0:
+        return None
+    return {"merkmal": merkmal, "meldung": flach[i:i + 200].strip(), "reset_s": reset_sekunden(flach[i:i + 400])}
+
+
+# Codex: Steht die Oberflaeche in der Uebersicht "Agent command center", gibt es kein Eingabefeld. herdr meldet die
+# Rolle als idle, eine Zustellung scheitert mit agent_prompt_stalled (beobachtet 2026-11-29, Hackathon, worker-3).
+NICHT_ERREICHBAR_MERKMALE = ("agent command center",)
+
+
+def nicht_erreichbar_in(text):
+    t = " ".join(str(text).lower().split())
+    for m in NICHT_ERREICHBAR_MERKMALE:
+        if m in t:
             return m
     return None
 

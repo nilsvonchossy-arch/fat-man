@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ampel, dauerSeit } from '../../shared/logik.ts';
+import { ampel, dauerSeit, GRENZE_STANDARD, grenzeFuerKonto, grenzeSatz5 } from '../../shared/logik.ts';
 import type { Konto, Lage, Sitzung } from '../../shared/typen.ts';
 import { Begriff, Icon, Kontingentring, Magnet } from './bausteine.tsx';
 import { sende } from './daten.ts';
@@ -70,12 +70,13 @@ function Zeile({ s, konten, offen, umschalten, jetzt }: { s: Sitzung; konten: Ko
         <div className="lage">
           <h3>Was passiert gerade?</h3>
           <ul>{s.team.map((t) => (
-            <li key={t.name}>
+            <li key={t.name} data-rolle={t.name} data-s={t.zustand}>
               <Magnet rolle={t.rolle} label={rollenLabel(t.name, t.rolle)} zustand={t.zustand} />
-              <span className="was">{t.was}</span>
+              <span className="was">{t.was}{t.hinweis ? <span className="was-hinweis"><Icon n="warn" /><span>{t.hinweis}</span></span> : null}</span>
               <span className="wer">{k(t.konto)?.name || t.konto}, {modellName(t.modell, k(t.konto)?.modelle)}</span>
             </li>))}
           </ul>
+          <p className="grenze-projekt" data-quelle={(s.grenze ?? GRENZE_STANDARD).quelle}><Begriff k="grenze">Kontingentgrenze</Begriff>: {grenzeSatz5(s.grenze ?? GRENZE_STANDARD)}</p>
         </div>
         <div className="row-actions">
           <PauseKnopf s={s} />
@@ -158,7 +159,7 @@ export function Start({ lage, verbunden, jetzt, teil }: { lage: Lage | null; ver
             <div className="panel-head"><h2 id="warte-t">Wartet auf dich</h2><span className="count">{lage.fragen.length}</span></div>
             {lage.fragen.length === 0 ? <p className="empty-ok">Nichts offen. Fragt eine Rolle etwas, erscheint es hier.</p> : lage.fragen.map((f) => (
               <div className="ask" key={f.id}>
-                <div className="ask-top"><Icon n="ask" /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : `${anzeigeName(f.von)} fragt`}</span><Begriff k="stufe2" /></div>
+                <div className="ask-top"><Icon n={f.art === 'unerreichbar' ? 'warn' : 'ask'} /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : f.art === 'unerreichbar' ? `${anzeigeName(f.von)} ist nicht erreichbar` : `${anzeigeName(f.von)} fragt`}</span>{f.art === 'unerreichbar' ? null : <Begriff k="stufe2" />}</div>
                 <p>{f.text}</p>
                 {f.entscheidungen ? <div className="entscheidung">{f.entscheidungen}</div> : null}
               </div>
@@ -167,7 +168,7 @@ export function Start({ lage, verbunden, jetzt, teil }: { lage: Lage | null; ver
           </section>
           <section className="panel" aria-labelledby="kont-t">
             <div className="panel-head"><h2 id="kont-t"><Begriff k="kontingent">Kontingente</Begriff></h2><a className="panel-link" href="#kontingente">Verlauf</a></div>
-            <div className="konten">{lage.konten.map((k) => <Kontingentring key={k.id} k={k} jetzt={jetzt} />)}</div>
+            <div className="konten">{lage.konten.map((k) => <Kontingentring key={k.id} k={k} jetzt={jetzt} grenze={grenzeFuerKonto(k.id, lage.sitzungen).wert} />)}</div>
             <div className="legend"><span><i className="leg-fuenf" />außen: <Begriff k="fenster" /></span><span><i className="leg-woche" />innen: Woche</span></div>
           </section>
         </div>

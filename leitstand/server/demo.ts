@@ -1,5 +1,5 @@
 // Beispieldaten (FM_DEMO=1) für Tests, Bildschirmfotos und Vorführung ohne laufende Teams. Synthetisch.
-import { brettAus, ereignisAus } from '../shared/logik.ts';
+import { brettAus, ereignisAus, GRENZE_STANDARD, grenzeAusRegeln } from '../shared/logik.ts';
 import type { Brett, Ereignis, Konto, KontoVerlauf, Lage, Projekt, Rueckgabe, VerlaufPunkt } from '../shared/typen.ts';
 
 const CLAUDE = [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }];
@@ -17,12 +17,24 @@ export function demoKonten(jetzt = Date.now()): Konto[] {
   ];
 }
 
+/** CLAUDE.md von csv-tool (Beispiel): Projektregel P-001 hebt die Kontingentgrenze an. fm-probe hat keine eigene Regel. */
+export const DEMO_CLAUDE_CSV = `# csv-tool – Einstieg für Claude-Sitzungen
+
+## Projektspezifische Regeln
+- **P-001 Kontingent:** Keine neuen Aufträge ab 80 % im 5-Stunden-Fenster (statt 70 % nach Grundregel 16).
+- **P-002 Tests:** Jede Lieferung mit Tests, Abdeckung mindestens 90 %.
+
+## Prüfprofil (node)
+npm test
+`;
+const UNERREICHBAR_HINWEIS = 'Im herdr-Fenster der Rolle die Codex-Ansicht „Agent command center“ verlassen (meist mit Esc), bis unten wieder das Eingabefeld steht. Danach den Auftrag erneut senden.';
+
 export function demoLage(): Lage {
   const vor = (min: number) => new Date(Date.now() - min * 60000).toISOString();
   return {
     zeit: new Date().toISOString(), herdr: true, demo: true,
     sitzungen: [
-      { projekt: 'csv-tool', seit: vor(102), zustand: 'laeuft', fertig: 5, gesamt: 8, team: [
+      { projekt: 'csv-tool', seit: vor(102), zustand: 'laeuft', fertig: 5, gesamt: 8, grenze: grenzeAusRegeln(DEMO_CLAUDE_CSV), team: [
         { name: 'orchestrator', rolle: 'orchestrator', konto: 'konto2', modell: 'opus', zustand: 'arbeitet', was: 'arbeitet an Auftrag E-3: Export als Excel-Datei planen' },
         { name: 'taskmanager', rolle: 'taskmanager', konto: 'konto2', modell: 'sonnet', zustand: 'arbeitet', was: 'arbeitet an Auftrag T-007: an worker-2 vergeben' },
         { name: 'worker-1', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'arbeitet', was: 'arbeitet an Auftrag T-006: Tests für die Erkennung des Trennzeichens' },
@@ -30,13 +42,17 @@ export function demoLage(): Lage {
         { name: 'pruefer', rolle: 'pruefer', konto: 'konto2', modell: 'opus', zustand: 'arbeitet', was: 'arbeitet an Auftrag T-005: Prüfung der Lieferung von worker-1' },
         { name: 'tester', rolle: 'tester', konto: 'codex', modell: 'gpt-6-luna', zustand: 'wartet', was: 'wartet auf den nächsten Auftrag' },
       ] },
-      { projekt: 'fm-probe', seit: vor(24), zustand: 'wartet', fertig: 1, gesamt: 3, team: [
+      { projekt: 'fm-probe', seit: vor(24), zustand: 'wartet', fertig: 1, gesamt: 3, grenze: { ...GRENZE_STANDARD }, team: [
         { name: 'taskmanager', rolle: 'taskmanager', konto: 'konto2', modell: 'sonnet', zustand: 'wartet', was: 'wartet auf den nächsten Auftrag' },
         { name: 'worker-1', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'arbeitet', was: 'arbeitet an Auftrag T1: Funktion summe mit Tests' },
+        { name: 'worker-2', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'unerreichbar', was: 'ist nicht erreichbar: Codex zeigt die Ansicht „Agent command center“ statt des Eingabefelds', hinweis: UNERREICHBAR_HINWEIS },
         { name: 'pruefer', rolle: 'pruefer', konto: 'konto2', modell: 'opus', zustand: 'fragt', was: 'zeigt eine Frage oder Freigabe und wartet auf eine Antwort' },
       ] },
     ],
-    fragen: [{ id: 'fm-probe:pruefer', projekt: 'fm-probe', von: 'pruefer', text: 'Prüfer zeigt eine Frage oder Freigabe und wartet. Antworten im Leitstand folgen mit Etappe U3; bis dahin im Terminal antworten.' }],
+    fragen: [
+      { id: 'fm-probe:worker-2', projekt: 'fm-probe', von: 'worker-2', art: 'unerreichbar', text: `worker-2 ist nicht erreichbar: Codex zeigt die Ansicht „Agent command center“ statt des Eingabefelds. ${UNERREICHBAR_HINWEIS}` },
+      { id: 'fm-probe:pruefer', projekt: 'fm-probe', von: 'pruefer', text: 'Prüfer zeigt eine Frage oder Freigabe und wartet. Antworten im Leitstand folgen mit Etappe U3; bis dahin im Terminal antworten.' },
+    ],
     konten: demoKonten(),
   };
 }
@@ -119,6 +135,8 @@ export function demoProtokoll(projekt: string | null): Ereignis[] {
   const roh: [string, Record<string, unknown>][] = [
     ['csv-tool', { zeit: z(2), art: 'zustand', name: 'worker-1', status: 'working', vorher: 'idle' }],
     ['csv-tool', { zeit: z(3), art: 'anfrage_angenommen', an: 'worker-1', task_id: 'T-006' }],
+    ['fm-probe', { zeit: z(4), art: 'auftrag_blockiert', an: 'worker-2', task_id: 'T2', status: 'nicht-erreichbar', grund: 'ziel_nicht_erreichbar', zugestellt: false }],
+    ['fm-probe', { zeit: z(5), art: 'zustand', name: 'worker-2', status: 'nicht-erreichbar', vorher: 'idle', grund: 'Codex zeigt die Ansicht „Agent command center“ statt des Eingabefelds' }],
     ['fm-probe', { zeit: z(6), art: 'zustand', name: 'pruefer', status: 'blocked', vorher: 'working' }],
     ['csv-tool', { zeit: z(9), art: 'commit', name: 'worker-2', commit: '51d2c6fa0b98' }],
     ['csv-tool', { zeit: z(11), art: 'rueckgabe', name: 'worker-2', task_id: 'T-005' }],

@@ -1,7 +1,8 @@
 // Kontingente (Etappe U2): Stand und Verlauf je Konto aus den echten Messwerten (verbrauch/<konto>/log.jsonl).
 import { useEffect, useRef, useState } from 'react';
-import { grenzeSatz, resetText, tempo } from '../../shared/logik.ts';
-import type { Konto, KontoVerlauf, Lage, VerlaufPunkt } from '../../shared/typen.ts';
+import { GRENZE_STANDARD, grenzeFuerKonto, grenzeSatz, regelName, resetText, tempo } from '../../shared/logik.ts';
+import type { KontoGrenze } from '../../shared/logik.ts';
+import type { Konto, KontoVerlauf, Lage, Sitzung, VerlaufPunkt } from '../../shared/typen.ts';
 import { Begriff, Icon, Kontingentring } from './bausteine.tsx';
 import { useHole } from './daten.ts';
 
@@ -20,7 +21,7 @@ function linie(ps: VerlaufPunkt[], wert: (p: VerlaufPunkt) => number | null, x: 
   return d;
 }
 
-function Kurve({ v, tage, jetzt }: { v: KontoVerlauf; tage: number; jetzt: number }) {
+function Kurve({ v, tage, jetzt, grenze }: { v: KontoVerlauf; tage: number; jetzt: number; grenze: number }) {
   // Die Zeichenfläche folgt der echten Breite (Maßstab 1): auf dem Telefon bleibt die Schrift lesbar, statt mitzuschrumpfen.
   const rahmen = useRef<HTMLDivElement>(null);
   const [breite, setBreite] = useState(B);
@@ -45,8 +46,8 @@ function Kurve({ v, tage, jetzt }: { v: KontoVerlauf; tage: number; jetzt: numbe
     <div ref={rahmen} className="kurve-rahmen">
       <svg className="kurve" viewBox={`0 0 ${b} ${h}`} role="img" aria-label={beschreibung}>
         {[0, 50, 100].map((p) => <g key={p}><line className="raster" x1={L} x2={b - R} y1={y(p)} y2={y(p)} /><text className="achse" x={L - 8} y={y(p) + 4} textAnchor="end">{p} %</text></g>)}
-        <line className="grenze" x1={L} x2={b - R} y1={y(90)} y2={y(90)} />
-        <text className="grenze-text" x={b - R} y={y(90) - 5} textAnchor="end">Grenze 90 %</text>
+        <line className="grenze" x1={L} x2={b - R} y1={y(grenze)} y2={y(grenze)} />
+        <text className="grenze-text" x={b - R} y={y(grenze) - 5} textAnchor="end">Grenze {grenze} %</text>
         {ticks.map((k) => <text key={k.t} className="achse" x={x(k.t)} y={h - 8} textAnchor={k.t === jetzt ? 'end' : 'middle'}>{k.l}</text>)}
         <path className="serie woche" d={linie(v.punkte, (p) => p.woche, x, y)} />
         <path className="serie fuenf" d={linie(v.punkte, (p) => p.fuenf, x, y)} />
@@ -56,14 +57,14 @@ function Kurve({ v, tage, jetzt }: { v: KontoVerlauf; tage: number; jetzt: numbe
   );
 }
 
-function KontoKarte({ v, k, tage, jetzt }: { v: KontoVerlauf; k: Konto | undefined; tage: number; jetzt: Date }) {
+function KontoKarte({ v, k, tage, jetzt, g }: { v: KontoVerlauf; k: Konto | undefined; tage: number; jetzt: Date; g: KontoGrenze }) {
   const sek = Math.round(jetzt.getTime() / 1000);
-  const tp = tempo(v.punkte, sek);
+  const tp = tempo(v.punkte, sek, g.wert);
   const letzte = v.punkte.slice(-8).reverse();
   return (
-    <section className="panel konto-karte" aria-labelledby={`k-${v.konto}`}>
+    <section className="panel konto-karte" aria-labelledby={`k-${v.konto}`} data-konto={v.konto}>
       <div className="konto-karte-links">
-        {k ? <Kontingentring k={k} jetzt={jetzt} /> : null}
+        {k ? <Kontingentring k={k} jetzt={jetzt} grenze={g.wert} /> : null}
       </div>
       <div className="konto-karte-rechts">
         <h2 id={`k-${v.konto}`}>{v.name}</h2>
@@ -74,8 +75,8 @@ function KontoKarte({ v, k, tage, jetzt }: { v: KontoVerlauf; k: Konto | undefin
             <span>{grenzeSatz(tp, v.fuenfReset, sek)}</span></li>
           <li><span className="wert-name">5-h-Fenster</span><span>{v.fuenfReset ? resetText(v.fuenfReset, jetzt) : 'Neustart unbekannt'}</span></li>
         </ul>
-        {v.punkte.length ? <Kurve v={v} tage={tage} jetzt={sek} /> : <p className="zustand-leer">Für diesen Zeitraum gibt es noch keine Messwerte.</p>}
-        <div className="legend legend-links"><span><i className="leg-fuenf" />5-h-Fenster</span><span><i className="leg-woche" />Woche</span><span><i className="leg-grenze" />keine neuen Aufträge ab 90 %</span></div>
+        {v.punkte.length ? <Kurve v={v} tage={tage} jetzt={sek} grenze={g.wert} /> : <p className="zustand-leer">Für diesen Zeitraum gibt es noch keine Messwerte.</p>}
+        <div className="legend legend-links"><span><i className="leg-fuenf" />5-h-Fenster</span><span><i className="leg-woche" />Woche</span><span className="leg-grenze-text"><i className="leg-grenze" />keine neuen Aufträge ab {g.wert} % ({g.quelle})</span></div>
         {letzte.length ? (
           <details className="messwerte"><summary>Letzte Messwerte als Tabelle</summary>
             <table><thead><tr><th scope="col">Zeit</th><th scope="col">5-h-Fenster</th><th scope="col">Woche</th></tr></thead>
@@ -93,6 +94,7 @@ export function Kontingente({ lage, teil, jetzt }: { lage: Lage | null; teil: st
   const verl = useHole<KontoVerlauf[]>(`/api/verlauf?tage=${tage}`, 60000);
   useEffect(() => { document.title = 'Kontingente – Fat Man'; }, []);
   const konten = lage?.konten || [];
+  const sitzungen: Sitzung[] = lage?.sitzungen || [];
   const ohne = konten.filter((k) => !verl.daten?.some((v) => v.konto === k.id));
   return (
     <>
@@ -114,15 +116,19 @@ export function Kontingente({ lage, teil, jetzt }: { lage: Lage | null; teil: st
             <a className="btn btn-primary" href="#neu/1"><Icon n="plus" />Sitzung starten</a>
           </section>
         ) : (
-          <div className="konto-liste">{verl.daten.map((v) => <KontoKarte key={v.konto} v={v} k={konten.find((k) => k.id === v.konto)} tage={tage} jetzt={jetzt} />)}</div>
+          <div className="konto-liste">{verl.daten.map((v) => <KontoKarte key={v.konto} v={v} k={konten.find((k) => k.id === v.konto)} tage={tage} jetzt={jetzt} g={grenzeFuerKonto(v.konto, sitzungen)} />)}</div>
         )}
       {ohne.length ? (
         <section className="panel ohne-messung" aria-labelledby="ohne-t">
           <div className="panel-head"><h2 id="ohne-t">Ohne Messwerte</h2></div>
-          <div className="konten konten-breit">{ohne.map((k) => <Kontingentring key={k.id} k={k} jetzt={jetzt} />)}</div>
+          <div className="konten konten-breit">{ohne.map((k) => <Kontingentring key={k.id} k={k} jetzt={jetzt} grenze={grenzeFuerKonto(k.id, sitzungen).wert} />)}</div>
         </section>
       ) : null}
-      <p className="fussnote">Grenzen der Voreinstellung: keine neuen Aufträge ab 90 % im 5-h-Fenster, Stufe 2 ab 85 % der Woche. <Begriff k="tempo">Wie das Tempo entsteht</Begriff>.</p>
+      <p className="fussnote grenzen-fussnote">
+        Es gilt je Projekt die eigene Projektregel in dessen CLAUDE.md, sonst Grundregel 16: keine neuen Aufträge ab {GRENZE_STANDARD.fuenf} % im 5-h-Fenster, Stufe 2 ab {GRENZE_STANDARD.stufe2Fuenf} % im 5-h-Fenster oder {GRENZE_STANDARD.stufe2Woche} % der Woche.
+        {sitzungen.length ? <> Laufend: {sitzungen.map((s) => `${s.projekt} ${(s.grenze ?? GRENZE_STANDARD).fuenf} % (${regelName(s.grenze ?? GRENZE_STANDARD)})`).join(', ')}.</> : null}
+        {' '}<Begriff k="tempo">Wie das Tempo entsteht</Begriff>.
+      </p>
     </>
   );
 }

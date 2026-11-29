@@ -18,8 +18,8 @@ test.describe('U1 Teamübersicht', () => {
     await expect(probe.locator('.row-main .mag').filter({ hasText: 'Prüfer' })).toHaveAttribute('data-s', 'fragt');
     await probe.locator('.row-main').click();
     await expect(probe.locator('.row-main')).toHaveAttribute('aria-expanded', 'true');
-    // Wartet auf dich + Kontingente (Konto 1 gesperrt, Gemini optional)
-    await expect(page.locator('#fragen .ask')).toHaveCount(2);
+    // Wartet auf dich (Frage, nicht erreichbare Rolle, Entscheidung) + Kontingente (Konto 1 gesperrt, Gemini optional)
+    await expect(page.locator('#fragen .ask')).toHaveCount(3);
     await expect(page.locator('#fragen .entscheidung')).toContainText('vitest');
     await expect(page.locator('[data-konto="konto2"]')).toContainText('34 %');
     await expect(page.locator('[data-konto="konto1"]')).toContainText('Gesperrt bis 23.11. – gehört Little Boy/JUB');

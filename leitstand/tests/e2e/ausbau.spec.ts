@@ -38,7 +38,7 @@ test.describe('Kontingente', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Kontingente' })).toBeVisible();
     const k2 = page.locator('.konto-karte').filter({ has: page.getByRole('heading', { name: 'Claude Konto 2' }) });
     await expect(k2.locator('svg.kurve path.serie.fuenf')).toHaveAttribute('d', /^M/);
-    await expect(k2.locator('.grenze-text')).toHaveText('Grenze 90 %');
+    await expect(k2.locator('.grenze-text')).toHaveText('Grenze 70 %');
     await expect(k2.locator('.werte')).toContainText('10 % pro Stunde');
     await expect(k2.locator('.werte')).toContainText('vor dem Neustart des Fensters nicht erreicht');
     await expect(page.locator('.ohne-messung')).toContainText('Claude Konto 1');
@@ -62,8 +62,9 @@ test.describe('Protokolle', () => {
     await expect(page.locator('.ereignis:not([data-art="problem"])')).toHaveCount(0);
     await page.getByRole('group', { name: 'Projekt' }).getByRole('link', { name: /^fm-probe/ }).click();
     await expect(page).toHaveURL(/#protokolle\/fm-probe\/problem$/);
-    await expect(page.locator('.ereignis')).toHaveCount(1);
-    await expect(page.locator('.ereignis')).toContainText('Prüfer fragt etwas');
+    await expect(page.locator('.ereignis')).toHaveCount(3);
+    await expect(page.locator('.ereignis').filter({ hasText: 'Prüfer fragt etwas' })).toHaveCount(1);
+    await expect(page.locator('.ereignis').filter({ hasText: 'Auftrag T2 nicht zugestellt: worker-2 ist nicht erreichbar' })).toHaveCount(1);
   });
 
   test('Rückgabe aus dem Protokoll öffnet das Brett', async ({ page }) => {

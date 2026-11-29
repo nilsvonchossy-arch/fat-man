@@ -6,6 +6,7 @@
 - Konto je Rolle: konto1 | konto2 | codex (rolle-start.sh, team-start-wsl.ps1 -Konto/-Konten/-CodexModell).
 - Teamstart in herdr (-Terminal herdr, fm-team.py) mit Auftragsbrücke fm-bruecke.py (Zustellen mit Kennung, Rückgaben einsammeln, Commit für Codex, Lagebild).
 - Verbrauch je Konto (fm_verbrauch.py, codex-verbrauch.py), Schutzvorlage gegen Lesen von Anmeldedaten gehärtet (R-011).
+- Lücken aus dem Hackathon (29.11.2026): Die Brücke erkennt ein erschöpftes Antigravity-Kontingent („Third-party quota reached … Resets in …“) auf dem Bildschirm, legt `verbrauch/agy/aktuell.json` mit 100 % und Reset-Zeit ab und meldet den Auftrag als blockiert (`auftrag_blockiert`) statt als fertig. Eine Codex-Rolle in der Ansicht „Agent command center“ oder mit hängender Eingabe (`agent_prompt_stalled`) gilt als „nicht erreichbar“, mit Hinweis für Nils; der Leitstand zeigt das an der Rolle und unter „Wartet auf dich“. Der Leitstand zeigt die Kontingentgrenze, die je Projekt gilt (Projektregel wie P-001 in der CLAUDE.md, sonst Grundregel 16 mit 70 %), statt fest 90 %.
 
 ## 1.0.0 (in Arbeit, noch nicht getaggt)
 

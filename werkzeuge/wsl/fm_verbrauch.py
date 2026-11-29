@@ -4,7 +4,9 @@
 Ablage: <steuer>/verbrauch/<konto>/aktuell.json   (letzter Stand des Kontos, monoton je Fenster)
         <steuer>/verbrauch/<konto>/log.jsonl      (jede Änderung, für die Verbrauchsmessung)
         <steuer>/verbrauch/uebersicht.json        (alle Konten auf einen Blick, für Taskmanager und Leitstand)
-Konten: konto1 | konto2 | codex. Alle Rollen eines Kontos teilen dasselbe Kontingent und schreiben dieselbe Datei.
+Konten: konto1 | konto2 | codex | agy. Alle Rollen eines Kontos teilen dasselbe Kontingent und schreiben dieselbe Datei.
+Für agy (Antigravity) gibt es keinen Messer: Die Brücke schreibt nur 100 % mit Reset-Zeit, wenn die Rolle die
+Kontingentmeldung auf dem Bildschirm zeigt (quelle "bildschirm").
 Mehrere Rollen schreiben gleichzeitig. Eine lange ruhende Rolle meldet alte, niedrigere Werte (A06-Befund).
 Darum gilt: Im selben Fenster (gleiches resets_at) wird nie abgesenkt, ein neueres Fenster ersetzt den alten Stand.
 """
@@ -13,7 +15,7 @@ import os
 import tempfile
 import time
 
-KONTEN = ("konto1", "konto2", "codex")
+KONTEN = ("konto1", "konto2", "codex", "agy")
 FELDER = (("fuenf_stunden_prozent", "fuenf_stunden_reset"), ("woche_prozent", "woche_reset"))
 
 

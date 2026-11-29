@@ -1,5 +1,5 @@
 // Reine Logik ohne Ein-/Ausgabe: von Server und Oberfläche genutzt, mit Vitest geprüft.
-import type { BrettAuftrag, Ereignis, EreignisArt, Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, SitzungsZustand, Spalte, VerlaufPunkt, Vorlage, Zuordnung } from './typen.ts';
+import type { BrettAuftrag, Ereignis, EreignisArt, Grenze, Konto, KontoId, Lage, Plan, RollenArt, Rollenzahl, Sitzung, SitzungsZustand, Spalte, VerlaufPunkt, Vorlage, Zuordnung } from './typen.ts';
 
 export const ROLLEN_REIHENFOLGE: RollenArt[] = ['orchestrator', 'taskmanager', 'worker', 'pruefer', 'tester'];
 export const MAX_WORKER = 4;
@@ -268,8 +268,135 @@ export function verlaufAus(zeilen: unknown[], abSek = 0): VerlaufPunkt[] {
   return [...m.values()].sort((a, b) => a.t - b.t);
 }
 
+/* ---------- Kontingentgrenze je Projekt (Grundregel 16, Projektregeln in CLAUDE.md) ---------- */
+
+/** Grundregel 16 der Bibliothek (Grundregeln V002): über 70 % im 5-h-Fenster keine neuen Aufträge,
+ *  über 85 % im 5-h-Fenster oder 80 % der Woche Stufe 2. Gilt, solange das Projekt nichts anderes regelt. */
+export const GRENZE_STANDARD: Grenze = { fuenf: 70, stufe2Fuenf: 85, stufe2Woche: 80, quelle: 'standard', regel: 'Grundregel 16' };
+
+const PROZENT = /(\d{1,3}(?:[.,]\d)?)\s*(?:%|prozent\b)/gi;
+const KONTINGENT_WORT = /kontingent|regel\s*16|5[\s-]*(?:h\b|std|stunden)|fünf[\s-]*stunden|fuenf[\s-]*stunden|schwelle|grenze|limit|quota|verbrauch|woche|neuen?\s+auftr|neue\s+arbeit|stufe\s*2/i;
+const ALTER_WERT = /(?:statt|anstatt|anstelle(?:\s+von)?|bisher|vorher|früher|frueher|nicht\s+mehr)\s*\(?\s*$/i;
+const REGEL_ID = /\bP-?\d{3}\b/; // P-001, P002 (nicht „P1“, das sind oft Prioritäten)
+
+type GrenzFeld = 'fuenf' | 'stufe2Fuenf' | 'stufe2Woche';
+
+/** Prozentwerte einer Regelzeile den Feldern zuordnen. „90 % statt 70 %“ nimmt 90; „Stufe 2“ und „Woche“ entscheiden das Feld. */
+function grenzWerte(zeile: string): Partial<Record<GrenzFeld, number>> {
+  const out: Partial<Record<GrenzFeld, number>> = {};
+  const treffer = [...zeile.matchAll(PROZENT)];
+  // Satzteile: Semikolon und Satzende trennen, Kommas nicht (Regel 16: „über 85 % … oder über 80 % … gilt Stufe 2“)
+  const satzVon = (i: number) => Math.max(zeile.lastIndexOf(';', i), zeile.lastIndexOf('. ', i)) + 1;
+  const satzBis = (i: number) => { const r = zeile.slice(i).search(/;|\.\s|\.$/); return r < 0 ? zeile.length : i + r; };
+  let vorEnde = 0;
+  treffer.forEach((t, n) => {
+    const wert = Number(t[1].replace(',', '.'));
+    const start = t.index ?? 0, ende = start + t[0].length;
+    const von = Math.max(vorEnde, satzVon(start)), bis = Math.min(treffer[n + 1]?.index ?? zeile.length, satzBis(ende));
+    vorEnde = ende;
+    const vor = zeile.slice(von, start), nach = zeile.slice(ende, Math.max(ende, bis));
+    if (!(wert > 0 && wert <= 100) || ALTER_WERT.test(vor)) return;
+    const nah = `${vor} ${nach}`.toLowerCase();
+    if (/kontext/.test(nah)) return; // „70 % Kontextfüllung“ ist kein Kontingent
+    const satz = zeile.slice(satzVon(start), satzBis(ende)).toLowerCase();
+    let feld: GrenzFeld = 'fuenf';
+    if (!/keine\s+neuen?|keine\s+neue\s+arbeit/.test(nah)) {
+      const stufe2 = /stufe\s*2/.test(nah) || /stufe\s*2/.test(satz);
+      if (/woche/.test(nah)) feld = 'stufe2Woche';
+      else if (stufe2) feld = 'stufe2Fuenf';
+    }
+    if (out[feld] == null) out[feld] = wert;
+  });
+  return out;
+}
+
+/**
+ * Projektregeln aus der CLAUDE.md eines Projekts lesen. Zählt nur, was als Projektregel erkennbar ist: eine Zeile mit
+ * Kennung (P-001, P002 …), Zeilen unter einer Überschrift mit Kennung und Zeilen im Abschnitt „Projektspezifische Regeln“.
+ * Die Zeile muss vom Kontingent handeln und einen Prozentwert nennen. Codeblöcke und Kommentare zählen nicht.
+ * Nicht geregelte Werte kommen aus Grundregel 16.
+ */
+export function grenzeAusRegeln(text: string): Grenze {
+  const g: Grenze = { ...GRENZE_STANDARD };
+  const gesetzt = new Set<GrenzFeld>();
+  const ids: string[] = [];
+  let wortlaut = '';
+  let imAbschnitt = false, abschnittEbene = 0, kopfId = '', kopfText = '';
+  let block: { id: string; einzug: number } | null = null;
+  let code = false, kommentar = false;
+  for (const roh of String(text || '').split(/\r?\n/).slice(0, 3000)) {
+    if (/^\s*(```|~~~)/.test(roh)) { code = !code; continue; }
+    if (code) continue;
+    let zeile = roh;
+    if (kommentar) { const e = zeile.indexOf('-->'); if (e < 0) continue; zeile = zeile.slice(e + 3); kommentar = false; }
+    zeile = zeile.replace(/<!--.*?-->/g, '');
+    const k = zeile.indexOf('<!--');
+    if (k >= 0) { zeile = zeile.slice(0, k); kommentar = true; }
+    const kopf = /^\s*(#{1,6})\s+(.*)$/.exec(zeile);
+    if (kopf) {
+      const ebene = kopf[1].length;
+      if (imAbschnitt && ebene <= abschnittEbene) imAbschnitt = false;
+      if (/projekt/i.test(kopf[2]) && /regel/i.test(kopf[2])) { imAbschnitt = true; abschnittEbene = ebene; }
+      kopfId = REGEL_ID.exec(kopf[2])?.[0] ?? '';
+      kopfText = kopfId ? kopf[2] : '';
+      block = null;
+      if (!kopfId) continue; // eine Überschrift mit Kennung kann selbst die Regel tragen
+    }
+    if (!zeile.trim()) continue;
+    const einzug = zeile.search(/\S/);
+    const eigeneId = REGEL_ID.exec(zeile)?.[0] ?? '';
+    if (eigeneId) block = { id: eigeneId, einzug };
+    else if (block && einzug <= block.einzug) block = null;
+    const nummer = /^\s*(?:[-*+]\s+)?(\d{1,2}[a-z]?)[.)]\s/.exec(zeile)?.[1];
+    const id = eigeneId || block?.id || kopfId || (imAbschnitt ? (nummer ? `Projektregel ${nummer}` : 'Projektregel') : '');
+    if (!id || !KONTINGENT_WORT.test(`${kopfText} ${zeile}`)) continue;
+    const werte = grenzWerte(zeile);
+    let neu = false;
+    for (const f of Object.keys(werte) as GrenzFeld[]) {
+      if (gesetzt.has(f)) continue;
+      g[f] = werte[f]!;
+      gesetzt.add(f);
+      neu = true;
+    }
+    if (neu) {
+      if (!ids.includes(id)) ids.push(id);
+      if (!wortlaut) wortlaut = zeile.replace(/[*_`]/g, '').replace(/^\s*(?:[-*+]|#{1,6})\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    }
+  }
+  if (!gesetzt.size) return g;
+  return { ...g, quelle: 'projektregel', regel: ids.join(', '), text: wortlaut };
+}
+
+/** „Projektregel P-001“ oder „Grundregel 16“. */
+export function regelName(g: Grenze): string {
+  return g.quelle === 'standard' || /^Projektregel/.test(g.regel) ? g.regel : `Projektregel ${g.regel}`;
+}
+
+/** Satz für Nils: was die Grenze bedeutet und woher sie kommt. */
+export function grenzeSatz5(g: Grenze): string {
+  return `Keine neuen Aufträge ab ${g.fuenf} % im 5-h-Fenster, Stufe 2 ab ${g.stufe2Fuenf} % im 5-h-Fenster oder ${g.stufe2Woche} % der Woche (${regelName(g)}).`;
+}
+
+export interface KontoGrenze { wert: number; quelle: string; projekte: { projekt: string; grenze: Grenze }[] }
+
+/**
+ * Grenze für die Anzeige eines Kontos: Ein Konto kann in mehreren Projekten arbeiten. Es zählt die strengste Grenze der
+ * Projekte, in denen eine Rolle auf dem Konto läuft (sonst aller laufenden Projekte, sonst der Standard).
+ */
+export function grenzeFuerKonto(konto: KontoId, sitzungen: Pick<Sitzung, 'projekt' | 'team' | 'grenze'>[]): KontoGrenze {
+  const mit = sitzungen.filter((s) => s.team.some((m) => m.konto === konto));
+  const je = (mit.length ? mit : sitzungen).map((s) => ({ projekt: s.projekt, grenze: s.grenze ?? GRENZE_STANDARD }));
+  if (!je.length) return { wert: GRENZE_STANDARD.fuenf, quelle: `${GRENZE_STANDARD.regel}, kein laufendes Projekt`, projekte: [] };
+  const wert = Math.min(...je.map((x) => x.grenze.fuenf));
+  const streng = je.filter((x) => x.grenze.fuenf === wert);
+  const rest = je.filter((x) => x.grenze.fuenf !== wert);
+  const namen = [...new Set(streng.map((x) => regelName(x.grenze)))].join(' bzw. ');
+  const quelle = `${namen} für ${streng.map((x) => x.projekt).join(', ')}${rest.length ? `; ${rest.map((x) => `${x.projekt}: ${x.grenze.fuenf} % (${regelName(x.grenze)})`).join(', ')}` : ''}`;
+  return { wert, quelle, projekte: je };
+}
+
 /** Tempo im 5-h-Fenster aus echten Messwerten der letzten Stunde. Fällt der Wert (neues Fenster), zählt nur der Teil danach. */
-export function tempo(punkte: VerlaufPunkt[], jetztSek: number, grenze = 90): { proStunde: number; bisGrenzeMin: number | null } | null {
+export function tempo(punkte: VerlaufPunkt[], jetztSek: number, grenze = GRENZE_STANDARD.fuenf): { proStunde: number; bisGrenzeMin: number | null } | null {
   let ps = punkte.filter((p) => p.fuenf != null && p.t >= jetztSek - 3600 && p.t <= jetztSek);
   for (let i = ps.length - 1; i > 0; i--) if (ps[i].fuenf! < ps[i - 1].fuenf!) { ps = ps.slice(i); break; }
   if (ps.length < 2) return null;
@@ -290,7 +417,10 @@ export function grenzeSatz(tp: { proStunde: number; bisGrenzeMin: number | null 
   return `etwa ${h ? `${h} h ${m} min` : `${m} min`}, eine Schätzung`;
 }
 
-const ZUSTAND_KLAR: Record<string, string> = { working: 'arbeitet jetzt', idle: 'wartet auf den nächsten Auftrag', done: 'wartet auf den nächsten Auftrag', blocked: 'fragt etwas und wartet auf eine Antwort', 'kein-agent': 'läuft nicht mehr' };
+const ZUSTAND_KLAR: Record<string, string> = { working: 'arbeitet jetzt', idle: 'wartet auf den nächsten Auftrag', done: 'wartet auf den nächsten Auftrag', blocked: 'fragt etwas und wartet auf eine Antwort', 'kein-agent': 'läuft nicht mehr',
+  'nicht-erreichbar': 'ist nicht erreichbar, Aufträge kommen nicht an', kontingent: 'hat kein Kontingent mehr und kann nicht arbeiten' };
+const ZUSTAND_PROBLEM = new Set(['blocked', 'kein-agent', 'nicht-erreichbar', 'kontingent']);
+export const KONTO_NAMEN: Record<KontoId, string> = { konto2: 'Claude Konto 2', konto1: 'Claude Konto 1', codex: 'Codex', agy: 'Gemini (Antigravity)', gemini: 'Gemini CLI' };
 const zeigName = (n: unknown) => (n === 'pruefer' ? 'Prüfer' : kurz(n, 40));
 
 /** Eine Zeile aus bruecke/ereignisse.jsonl in Klartext. Unbekannte Arten bleiben sichtbar („sonst“), nichts wird erfunden. */
@@ -305,6 +435,15 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
     case 'anfrage_angenommen': return e('auftrag', `${auftrag} für ${zeigName(r.an)} angenommen`, r.an);
     case 'auftrag_fertig': return r.rueckgabe ? e('auftrag', `${zeigName(r.an)} hat ${task ?? 'den Auftrag'} abgeschlossen, die Rückgabe liegt vor`, r.an)
       : e('problem', `${zeigName(r.an)} hat ${task ?? 'den Auftrag'} ohne Rückgabe beendet (Zustand ${kurz(r.status, 30) || 'unbekannt'})`, r.an);
+    case 'auftrag_blockiert':
+      if (r.grund === 'kontingent_erschoepft') return e('problem', `${auftrag} für ${zeigName(r.an)} blockiert: Kontingent erschöpft, nichts fertig`, r.an);
+      if (r.grund === 'ziel_nicht_erreichbar') return e('problem', `${auftrag} nicht zugestellt: ${zeigName(r.an)} ist nicht erreichbar`, r.an);
+      return e('problem', `${auftrag} für ${zeigName(r.an)} blockiert (${kurz(r.grund, 40) || 'ohne Grund'})`, r.an);
+    case 'kontingent_erschoepft': {
+      const reset = typeof r.reset === 'number' && r.reset > t ? Math.round((r.reset - t) / 3600) : null;
+      const konto = KONTO_NAMEN[r.konto as KontoId] ?? kurz(r.konto, 30);
+      return e('problem', `Kontingent von ${konto} erschöpft (gemeldet von ${zeigName(r.name)})${reset != null ? `, wieder frei in etwa ${reset} h` : ''}`, r.name);
+    }
     case 'rueckgabe': return e('rueckgabe', `Rückgabe zu ${task ?? 'einem Auftrag'} eingesammelt`, r.name);
     case 'commit': return e('commit', `Commit ${kurz(r.commit, 12)} auf dem Branch von ${zeigName(r.name)}`, r.name);
     case 'commit_fehler': return e('problem', `Commit für ${zeigName(r.name)} ging nicht: ${kurz(r.grund)}`, r.name);
@@ -314,7 +453,7 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
     case 'pause_aufgehoben': return e('pause', 'Du hast die Sitzung fortgesetzt', 'Nils');
     case 'zustand': {
       const klar = ZUSTAND_KLAR[String(r.status)];
-      return e(r.status === 'blocked' || r.status === 'kein-agent' ? 'problem' : 'sonst', `${zeigName(r.name)} ${klar || `meldet ${kurz(r.status, 30)}`}`, r.name);
+      return e(ZUSTAND_PROBLEM.has(String(r.status)) ? 'problem' : 'sonst', `${zeigName(r.name)} ${klar || `meldet ${kurz(r.status, 30)}`}`, r.name);
     }
     case 'meldung': return e('sonst', 'Sammelmeldung an den Taskmanager geschickt', 'taskmanager');
     case 'meldung_fehler': case 'name_fehler': return e('problem', `Brücke: ${kurz(r.grund)}`, r.name);
@@ -325,4 +464,4 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
 
 /** Stand der Schnittstelle zwischen Server und Oberfläche. Steigt, wenn die Oberfläche neue Endpunkte braucht.
  *  Der Server sendet ihn als Kopf X-Fat-Man-Stand; fehlt er oder weicht er ab, läuft noch ein älterer Server (P1). */
-export const API_STAND = 3;
+export const API_STAND = 4; // 4: Grenze je Sitzung, Rollenzustände „unerreichbar“ und „kontingent“

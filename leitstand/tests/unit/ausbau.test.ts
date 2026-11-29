@@ -56,9 +56,10 @@ describe('Verbrauchsverlauf und Tempo', () => {
   it('Tempo aus der letzten Stunde, nach Fensterneustart nur der neue Teil', () => {
     const j = 1_800_000_000;
     const ps = [0, 20, 40, 60].map((m) => ({ t: j - 3600 + m * 60, fuenf: 30 + m / 6, woche: null }));
-    const tp = tempo(ps, j);
+    const tp = tempo(ps, j, 90);
     expect(tp?.proStunde).toBe(10);
     expect(tp?.bisGrenzeMin).toBe(Math.round(((90 - 40) / 10) * 60));
+    expect(tempo(ps, j)?.bisGrenzeMin).toBe(Math.round(((70 - 40) / 10) * 60)); // ohne Angabe: Grundregel 16
     const neustart = [{ t: j - 3000, fuenf: 80, woche: null }, { t: j - 1800, fuenf: 5, woche: null }, { t: j, fuenf: 10, woche: null }];
     expect(tempo(neustart, j)?.proStunde).toBe(10);
     expect(tempo([{ t: j - 300, fuenf: 10, woche: null }, { t: j, fuenf: 11, woche: null }], j)).toBeNull();

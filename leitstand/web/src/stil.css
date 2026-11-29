@@ -417,6 +417,13 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 
 /* ---------- Ergänzungen der App ---------- */
 .mag[data-s="aus"] { opacity: 0.55; }
+/* Nicht erreichbar (Nils muss im Fenster der Rolle etwas tun) und Kontingent erschöpft: roter Knopf */
+.mag[data-s="unerreichbar"] .knopf, .mag[data-s="kontingent"] .knopf { background: var(--stop); box-shadow: 0 0 0 2px var(--knopf-ring); }
+.mag[data-s="unerreichbar"]::after { content: ""; position: absolute; inset: -3px; border-radius: 9px; border: 2px solid var(--stop); pointer-events: none; }
+.lage .was-hinweis { display: flex; gap: 6px; align-items: flex-start; margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
+.lage .was-hinweis .i { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--stop); }
+.grenze-projekt { margin: 8px 12px 4px; font-size: 12.5px; color: var(--text-2); }
+.grenze-projekt .term { color: var(--text-2); }
 .dot.aus { background: var(--stop); }
 .state.stop { color: var(--stop); }
 .leer { padding: 28px 24px 28px; display: grid; gap: 12px; justify-items: start; }

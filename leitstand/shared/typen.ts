@@ -3,8 +3,9 @@
 export type RollenArt = 'orchestrator' | 'taskmanager' | 'worker' | 'pruefer' | 'tester';
 /** agy = Gemini über die Antigravity CLI (Google-Konto); gemini = Gemini CLI (für private Konten von Google eingestellt). */
 export type KontoId = 'konto1' | 'konto2' | 'codex' | 'agy' | 'gemini';
-/** Zustand einer Rolle aus Sicht von Nils (abgeleitet aus herdr/Brücke). */
-export type RollenZustand = 'arbeitet' | 'wartet' | 'fragt' | 'pause' | 'aus' | 'unbekannt';
+/** Zustand einer Rolle aus Sicht von Nils (abgeleitet aus herdr/Brücke).
+ *  unerreichbar: Eingabe kommt nicht an (z. B. Codex in „Agent command center“); kontingent: Anbieter-Limit erreicht. */
+export type RollenZustand = 'arbeitet' | 'wartet' | 'fragt' | 'unerreichbar' | 'kontingent' | 'pause' | 'aus' | 'unbekannt';
 export type SitzungsZustand = 'laeuft' | 'wartet' | 'pausiert' | 'steht';
 
 export interface Mitglied {
@@ -14,6 +15,17 @@ export interface Mitglied {
   modell: string | null; // Modell-Kennung wie an die CLI übergeben (opus, gpt-6.2-sol …); null = Standard der Rolle
   zustand: RollenZustand;
   was: string;           // Klartextzeile „Was passiert gerade?“
+  hinweis?: string | null; // was zu tun ist (von der Brücke), z. B. bei „nicht erreichbar“
+}
+
+/** Kontingentgrenze, die für ein Projekt gilt: Projektregel in CLAUDE.md (z. B. P-001), sonst Grundregel 16. */
+export interface Grenze {
+  fuenf: number;         // keine neuen Aufträge ab x % im 5-h-Fenster
+  stufe2Fuenf: number;   // Stufe 2 ab x % im 5-h-Fenster
+  stufe2Woche: number;   // Stufe 2 ab x % der Woche
+  quelle: 'projektregel' | 'standard';
+  regel: string;         // „P-001“ oder „Grundregel 16“
+  text?: string;         // Wortlaut der Projektregel (gekürzt)
 }
 
 export interface Sitzung {
@@ -26,6 +38,7 @@ export interface Sitzung {
   fertig: number;        // erledigte Aufträge laut Register
   gesamt: number;
   team: Mitglied[];
+  grenze?: Grenze;       // fehlt bei älteren Servern: dann gilt der Standard
 }
 
 export interface Frage {
@@ -33,6 +46,8 @@ export interface Frage {
   projekt: string;
   von: string;           // Rollenname
   text: string;
+  /** unerreichbar = keine Frage der Rolle, sondern Nils muss im Fenster der Rolle etwas tun. */
+  art?: 'unerreichbar';
   /** Offene Entscheidungen aus <steuer>/entscheidungen-offen.md (Klartext des Taskmanagers), falls vorhanden. */
   entscheidungen?: string;
 }

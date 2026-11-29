@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { brettAus, ereignisAus, geschuetzt, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
-import type { Brett, Ereignis, Frage, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
-import { schnappschuss } from './herdr.ts';
+import { brettAus, ereignisAus, geschuetzt, GRENZE_STANDARD, grenzeAusRegeln, KONTO_NAMEN, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
+import type { Brett, Ereignis, Frage, Grenze, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
+import { type HerdrAgent, schnappschuss } from './herdr.ts';
 
 const run = promisify(execFile);
 
@@ -28,13 +28,15 @@ export function zustandAus(herdrStatus: string | undefined): RollenZustand {
     case 'working': return 'arbeitet';
     case 'blocked': return 'fragt';
     case 'idle': case 'done': return 'wartet';
+    case 'nicht-erreichbar': return 'unerreichbar'; // Brücke: Eingabe kommt nicht an (z. B. Codex „Agent command center“)
+    case 'kontingent': return 'kontingent';         // Brücke: Anbieter meldet erschöpftes Kontingent
     case 'kein-agent': case undefined: return 'aus';
     default: return 'unbekannt';
   }
 }
 
 interface TeamDatei { projekt: string; erstellt?: string; workspace_id?: string; mitglieder: Record<string, { rolle: string; konto: string; modell: string | null; pane_id?: string }> }
-interface StatusDatei { zeit?: string; mitglieder?: Record<string, { status?: string; aktiver_auftrag?: string | null }> }
+interface StatusDatei { zeit?: string; mitglieder?: Record<string, { status?: string; aktiver_auftrag?: string | null; grund?: unknown; hinweis?: unknown }> }
 interface Register { tasks?: { task_id: string; titel?: string; status?: string }[] }
 
 function istFertig(status: string | undefined): boolean {
@@ -48,13 +50,53 @@ function isoZeit(t: string | undefined): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-export function wasPassiert(z: RollenZustand, auftrag: string | null | undefined, titel: string | undefined): string {
+export function wasPassiert(z: RollenZustand, auftrag: string | null | undefined, titel: string | undefined, grund?: string | null): string {
   if (z === 'fragt') return 'zeigt eine Frage oder Freigabe und wartet auf eine Antwort';
   if (z === 'aus') return 'läuft nicht (kein Agent im Bereich)';
+  if (z === 'unerreichbar') return `ist nicht erreichbar: ${grund || 'die Eingabe kommt nicht an'}`;
+  if (z === 'kontingent') return `kann nicht arbeiten: ${grund || 'Kontingent erschöpft'}`;
   if (auftrag) return `${z === 'arbeitet' ? 'arbeitet an' : 'hat'} Auftrag ${auftrag}${titel ? `: ${titel}` : ''}`;
   if (z === 'arbeitet') return 'arbeitet';
   if (z === 'wartet') return 'wartet auf den nächsten Auftrag';
   return 'Zustand unbekannt';
+}
+
+const klartext = (x: unknown, n: number) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '') || null;
+
+/** Eine Sitzung aus den Dateien im Steuerordner (team.json, status.json der Brücke, tasks.json) und den herdr-Agenten. */
+export function sitzungAus(u: Umgebung, projekt: string, agentVon: Map<string | undefined, HerdrAgent>): { sitzung: Sitzung; fragen: Frage[] } {
+  const steuer = path.join(u.projekte, `${projekt}-control`);
+  const team = liesJson<TeamDatei>(path.join(steuer, 'bruecke', 'team.json'));
+  const status = liesJson<StatusDatei>(path.join(steuer, 'bruecke', 'status.json'));
+  const reg = liesJson<Register>(path.join(steuer, 'tasks.json'));
+  const tasks = reg?.tasks || [];
+  const titel = new Map(tasks.map((t) => [t.task_id, t.titel]));
+  const mitglieder: Mitglied[] = [];
+  const fragen: Frage[] = [];
+  for (const [name, mm] of Object.entries(team?.mitglieder || {})) {
+    const st = status?.mitglieder?.[name];
+    // Brücken-Zustand zuerst (erkennt Start-Dialoge, erschöpfte Kontingente und „nicht erreichbar“), sonst herdr direkt
+    const z = zustandAus(st?.status || agentVon.get(mm.pane_id)?.agent_status || 'kein-agent');
+    const auftrag = st?.aktiver_auftrag || null;
+    const anders = z === 'unerreichbar' || z === 'kontingent';
+    const grund = anders ? klartext(st?.grund, 200) : null;
+    // Die Brücke schreibt „Nils: …“ (auch für den Taskmanager); im Leitstand liest Nils selbst
+    const hinweis = anders ? klartext(st?.hinweis, 400)?.replace(/^Nils:\s*/, '') || null : null;
+    mitglieder.push({ name, rolle: ROLLE_AUS[mm.rolle] || 'worker', konto: (mm.konto as KontoId) || 'konto1', modell: mm.modell, zustand: z,
+      was: wasPassiert(z, auftrag, auftrag ? titel.get(auftrag) : undefined, grund), ...(hinweis ? { hinweis } : {}) });
+    const zeig = name === 'pruefer' ? 'Prüfer' : name;
+    if (z === 'fragt') fragen.push({ id: `${projekt}:${name}`, projekt, von: name, text: `${zeig} zeigt eine Frage oder Freigabe und wartet. Antworte im Terminal der Rolle (herdr, Sitzung „fatman“).` });
+    if (z === 'unerreichbar') fragen.push({ id: `${projekt}:${name}`, projekt, von: name, art: 'unerreichbar', text: `${zeig} ist nicht erreichbar${grund ? `: ${grund}` : ''}. ${hinweis || 'Sieh im Fenster der Rolle in herdr nach.'}` });
+  }
+  const offen = entscheidungenOffen(steuer);
+  if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
+  const pinfo = pauseInfo(steuer);
+  const pausiert = pinfo.pausiert;
+  let zustand: Sitzung['zustand'] = 'laeuft';
+  if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
+  else if (mitglieder.some((x) => x.zustand === 'fragt' || x.zustand === 'unerreichbar')) zustand = 'wartet';
+  else if (pausiert) zustand = 'pausiert';
+  return { sitzung: { projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder, grenze: projektGrenze(u, projekt) }, fragen };
 }
 
 export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzungen: Sitzung[]; fragen: Frage[] }> {
@@ -65,33 +107,23 @@ export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzunge
   for (const w of snap.arbeitsbereiche) {
     const m = /^fm:(.+)$/.exec(w.label || '');
     if (!m) continue;
-    const projekt = m[1];
-    const steuer = path.join(u.projekte, `${projekt}-control`);
-    const team = liesJson<TeamDatei>(path.join(steuer, 'bruecke', 'team.json'));
-    const status = liesJson<StatusDatei>(path.join(steuer, 'bruecke', 'status.json'));
-    const reg = liesJson<Register>(path.join(steuer, 'tasks.json'));
-    const tasks = reg?.tasks || [];
-    const titel = new Map(tasks.map((t) => [t.task_id, t.titel]));
-    const mitglieder: Mitglied[] = [];
-    for (const [name, mm] of Object.entries(team?.mitglieder || {})) {
-      const st = status?.mitglieder?.[name];
-      // Brücken-Zustand zuerst (erkennt Start-Dialoge als blocked), sonst herdr direkt
-      const z = zustandAus(st?.status || agentVon.get(mm.pane_id)?.agent_status || 'kein-agent');
-      const auftrag = st?.aktiver_auftrag || null;
-      mitglieder.push({ name, rolle: ROLLE_AUS[mm.rolle] || 'worker', konto: (mm.konto as KontoId) || 'konto1', modell: mm.modell, zustand: z, was: wasPassiert(z, auftrag, auftrag ? titel.get(auftrag) : undefined) });
-      if (z === 'fragt') fragen.push({ id: `${projekt}:${name}`, projekt, von: name, text: `${name === 'pruefer' ? 'Prüfer' : name} zeigt eine Frage oder Freigabe und wartet. Antworte im Terminal der Rolle (herdr, Sitzung „fatman“).` });
-    }
-    const offen = entscheidungenOffen(steuer);
-    if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
-    const pinfo = pauseInfo(steuer);
-    const pausiert = pinfo.pausiert;
-    let zustand: Sitzung['zustand'] = 'laeuft';
-    if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
-    else if (mitglieder.some((x) => x.zustand === 'fragt')) zustand = 'wartet';
-    else if (pausiert) zustand = 'pausiert';
-    out.push({ projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder });
+    const s = sitzungAus(u, m[1], agentVon);
+    out.push(s.sitzung);
+    fragen.push(...s.fragen);
   }
   return { herdr: snap.erreichbar, sitzungen: out, fragen };
+}
+
+/**
+ * Kontingentgrenze, die für ein Projekt wirklich gilt: Projektregel in <projekte>/<projekt>/CLAUDE.md (z. B. P-001),
+ * sonst Grundregel 16 der Bibliothek (70 % im 5-h-Fenster). grenzen.json aus dem Assistenten liest das Team (noch) nicht,
+ * darum zählt sie hier nicht.
+ */
+export function projektGrenze(u: Umgebung, projekt: string): Grenze {
+  if (!PROJEKT_NAME.test(projekt) || geschuetzt(projekt)) return { ...GRENZE_STANDARD };
+  let text = '';
+  try { text = fs.readFileSync(path.join(u.projekte, projekt, 'CLAUDE.md'), 'utf8').slice(0, 200_000); } catch { return { ...GRENZE_STANDARD }; }
+  return grenzeAusRegeln(text);
 }
 
 export function projekte(u: Umgebung, laufend: string[]): Projekt[] {
@@ -310,7 +342,6 @@ export function rueckgabe(u: Umgebung, projekt: string, id: string): Rueckgabe |
   } catch { return null; }
 }
 
-const KONTO_NAME: Record<KontoId, string> = { konto2: 'Claude Konto 2', konto1: 'Claude Konto 1', codex: 'Codex', agy: 'Gemini (Antigravity)', gemini: 'Gemini CLI' };
 
 /** Verbrauchsverlauf je Konto über alle Steuerordner (log.jsonl), ab `tage` Tagen zurück. */
 export function verlauf(u: Umgebung, tage: number): KontoVerlauf[] {
@@ -324,7 +355,7 @@ export function verlauf(u: Umgebung, tage: number): KontoVerlauf[] {
     for (const o of ordner) zeilen.push(...jsonZeilen(ende(path.join(u.projekte, o, 'verbrauch', k, 'log.jsonl'), 1_000_000)));
     const punkte = verlaufAus(zeilen, ab);
     if (!punkte.length && !stand[k]) continue;
-    out.push({ konto: k, name: KONTO_NAME[k], punkte: punkte.slice(-2000), fuenfReset: stand[k]?.reset ?? null, wocheReset: stand[k]?.wocheReset ?? null });
+    out.push({ konto: k, name: KONTO_NAMEN[k], punkte: punkte.slice(-2000), fuenfReset: stand[k]?.reset ?? null, wocheReset: stand[k]?.wocheReset ?? null });
   }
   return out;
 }

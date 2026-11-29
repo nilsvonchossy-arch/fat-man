@@ -52,7 +52,7 @@ const ABLAEUFE: { titel: string; text: string; link: string; knopf: string }[] =
   { titel: 'Sehen, wo du gebraucht wirst', text: 'Die Ampel oben in der Übersicht sagt es in einem Satz. Gelb heißt: Eine Rolle fragt dich etwas, rechts unter „Wartet auf dich“ steht was.', link: '#start', knopf: 'Zur Übersicht' },
   { titel: 'Den Fortschritt verfolgen', text: 'Das Auftragsbrett zeigt jeden Auftrag auf seinem Weg bis „Fertig“. Bei einer Rückgabe liest du nach, was erledigt ist und welche Tests liefen.', link: '#brett', knopf: 'Zum Auftragsbrett' },
   { titel: 'Eine Sitzung pausieren', text: 'In der Übersicht die Sitzung aufklappen und „Pause“ wählen. Neue Aufträge warten dann, Laufendes wird fertig. „Fortsetzen“ hebt die Pause auf.', link: '#start', knopf: 'Zur Übersicht' },
-  { titel: 'Das Kontingent im Blick behalten', text: 'Unter Kontingente siehst du je Konto den Verlauf und wie schnell es gerade voll wird. Ab 90 % im 5-h-Fenster vergibt der Taskmanager keine neuen Aufträge.', link: '#kontingente', knopf: 'Zu den Kontingenten' },
+  { titel: 'Das Kontingent im Blick behalten', text: 'Unter Kontingente siehst du je Konto den Verlauf und wie schnell es gerade voll wird. Ab der Grenze des Projekts vergibt der Taskmanager keine neuen Aufträge: ohne eigene Projektregel 70 % im 5-h-Fenster (Grundregel 16).', link: '#kontingente', knopf: 'Zu den Kontingenten' },
 ];
 
 export function Hilfe() {

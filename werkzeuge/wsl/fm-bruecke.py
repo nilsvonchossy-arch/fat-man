@@ -19,6 +19,13 @@ Die Rollen erreichen den herdr-Socket nicht. Die Brücke führt nur diese fest e
 Die Brücke beantwortet nie einen Freigabe- oder Fragedialog einer Rolle. Ist eine Rolle `blocked`, sagt sie dem Taskmanager
 Bescheid und zeigt Nils einen Hinweis in herdr. Antworten gibt nur Nils, und zwar in seinem eigenen Fenster.
 
+Was herdr nicht meldet, liest die Brücke vom sichtbaren Bildschirm (nur lesen, nie tippen):
+- Antigravity-Rolle zeigt „Third-party quota reached … Resets in …“: Zustand `kontingent`. Die Brücke legt
+  verbrauch/agy/aktuell.json mit 100 % und Reset-Zeit ab (fm_verbrauch.speichere) und meldet den Auftrag als
+  blockiert (Antwort status "blockiert", Ereignis auftrag_blockiert), nicht als fertig.
+- Codex-Rolle steht in der Ansicht „Agent command center“ oder die Eingabe hängt (herdr agent_prompt_stalled):
+  Zustand `nicht-erreichbar` mit Hinweis, was Nils tun muss (Antwort status "nicht-erreichbar").
+
 Aufruf: fm-bruecke.py --steuer ~/projekte/<p>-control [--sitzung fatman] [--einmal]
 Teambeschreibung: <steuer>/bruecke/team.json (schreibt fm-team.py)
 """
@@ -35,15 +42,34 @@ from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fm_herdr as hd  # noqa: E402
+import fm_verbrauch as fv  # noqa: E402
 
 TASK_MUSTER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
 NAME_MUSTER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 MAX_TEXT = 12000
 MAX_COMMIT = 2000
+KONTO_NAMEN = {"konto1": "Claude Konto 1", "konto2": "Claude Konto 2", "codex": "Codex", "agy": "Gemini (Antigravity)"}
+HINWEIS_COMMAND_CENTER = ("Nils: Im herdr-Fenster der Rolle die Codex-Ansicht „Agent command center“ verlassen (meist mit Esc), "
+                          "bis unten wieder das Eingabefeld steht. Danach den Auftrag erneut senden.")
+HINWEIS_STALLED = ("Nils: Im herdr-Fenster der Rolle nachsehen, warum das Eingabefeld nichts annimmt (offene Ansicht oder "
+                   "Menü schließen). Danach den Auftrag erneut senden.")
+UNERREICHBAR_MERKEN_S = 15 * 60  # nach agent_prompt_stalled ohne erkennbaren Grund so lange "nicht erreichbar" zeigen
 
 
 def jetzt():
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def zeit_text(unix):
+    return time.strftime("%d.%m. %H:%M", time.localtime(unix)) if unix else ""
+
+
+class ZielGesperrt(Exception):
+    """Ziel kann den Auftrag nicht annehmen oder nicht bearbeiten (Kontingent erschöpft, nicht erreichbar)."""
+
+    def __init__(self, fund):
+        super().__init__(fund.get("grund"))
+        self.fund = fund
 
 
 def lies_json(pfad):
@@ -76,6 +102,8 @@ class Bruecke:
         self.aktiv = {}            # ziel -> anfrage-id
         self.meldungen = deque()   # Texte an den Taskmanager
         self.zustand = {}          # name -> letzter agent_status
+        self.unerreichbar = {}     # name -> Befund nach agent_prompt_stalled (bis die Rolle wieder arbeitet)
+        self.verbrauch_sperre = threading.Lock()
         self.lade_team()
 
     # ---------- Grundlagen ----------
@@ -150,6 +178,70 @@ class Bruecke:
         d = self.dialog_offen(pane_id)
         return f"Dialog sichtbar ({d})" if d else None
 
+    def bildschirm_pruefen(self, m, art=None):
+        """Liest den sichtbaren Bildschirm einer Rolle und erkennt, was herdr nicht meldet. Gibt None zurück oder
+        {"status": "kontingent" | "nicht-erreichbar" | "blocked", "grund": …, "hinweis": …}.
+        Kontingent nur bei Antigravity-Rollen, „Agent command center“ nur bei Codex-Rollen. Lesefehler zählen als
+        Dialog (lieber nicht tippen)."""
+        pane = m.get("pane_id")
+        if not pane:
+            return None
+        try:
+            text = hd.sichtbar(pane, sitzung=self.sitzung)
+        except (OSError, hd.HerdrFehler) as e:
+            return {"status": "blocked", "grund": f"Dialog sichtbar (bildschirm nicht lesbar ({e}))"}
+        konto = m.get("konto")
+        if konto == "agy":
+            k = hd.kontingent_in(text)
+            if k:
+                reset = int(time.time() + k["reset_s"]) if k.get("reset_s") else None
+                return {"status": "kontingent", "konto": "agy", "reset": reset, "meldung": k["meldung"],
+                        "grund": f"Kontingent von {KONTO_NAMEN['agy']} erschöpft", "hinweis": self.kontingent_hinweis(reset)}
+        if konto == "codex" or art == "codex":
+            n = hd.nicht_erreichbar_in(text)
+            if n:
+                return {"status": "nicht-erreichbar", "merkmal": n, "hinweis": HINWEIS_COMMAND_CENTER,
+                        "grund": "Codex zeigt die Ansicht „Agent command center“ statt des Eingabefelds"}
+        d = hd.dialog_in(text)
+        return {"status": "blocked", "grund": f"Dialog sichtbar ({d})", "merkmal": d} if d else None
+
+    @staticmethod
+    def kontingent_hinweis(reset):
+        frei = f" Kontingent wieder frei etwa ab {zeit_text(reset)}." if reset else ""
+        return f"Neue Aufträge an Rollen auf einem anderen Konto geben (Regel 16).{frei}"
+
+    def kontingent_festhalten(self, name, fund):
+        """Erschöpftes Kontingent wie einen Messwert ablegen (fm_verbrauch.speichere): 100 % bis zum Reset.
+        Bis zum Reset ist das Konto für neue Arbeit voll, darum gilt die Reset-Zeit auch für das 5-h-Feld; liegt sie
+        mehr als 5 h entfernt, ist auch die Woche voll. Die Meldung nennt nur eine Dauer („Resets in 167h“). Damit der
+        Reset nicht mit jedem Lesen weiterwandert, bleibt ein noch gültiger Bildschirm-Stand stehen.
+        Gibt den Befund mit der gespeicherten Reset-Zeit zurück."""
+        konto = fund.get("konto") or "agy"
+        with self.verbrauch_sperre:  # Lagebild und Zustell-Faden können gleichzeitig dieselbe Meldung sehen
+            alt = fv.lies(os.path.join(self.steuer, "verbrauch", konto, "aktuell.json")) or {}
+            try:
+                noch_gueltig = alt.get("quelle") == "bildschirm" and float(alt.get("fuenf_stunden_reset")) > time.time()
+            except (TypeError, ValueError):
+                noch_gueltig = False
+            if noch_gueltig:
+                reset = alt["fuenf_stunden_reset"]
+            else:
+                reset = fund.get("reset")
+                stand = {"rolle": name, "quelle": "bildschirm", "erschoepft": True, "meldung": str(fund.get("meldung", ""))[:200],
+                         "fuenf_stunden_prozent": 100.0, "fuenf_stunden_reset": reset}
+                if reset and reset - time.time() > 5 * 3600:
+                    stand.update(woche_prozent=100.0, woche_reset=reset)
+                fv.speichere(self.steuer, konto, stand)
+                self.ereignis("kontingent_erschoepft", name=name, konto=konto, reset=reset, meldung=stand["meldung"])
+        return dict(fund, reset=reset, hinweis=self.kontingent_hinweis(reset))
+
+    def unerreichbar_merker(self, name):
+        f = self.unerreichbar.get(name)
+        if f and time.time() - f.get("seit", 0) > UNERREICHBAR_MERKEN_S:
+            self.unerreichbar.pop(name, None)
+            return None
+        return f
+
     # ---------- 4. Lagebild + Namen ----------
     def lagebild(self):
         try:
@@ -158,11 +250,21 @@ class Bruecke:
             print("herdr nicht erreichbar:", e, flush=True)
             return
         status = {"zeit": jetzt(), "projekt": self.team.get("projekt"), "pausiert": self.pausiert(), "mitglieder": {}}
+        projekt = self.team.get("projekt")
         for name, m in self.mitglieder.items():
             a = agenten.get(m.get("pane_id"))
             st = (a or {}).get("agent_status", "kein-agent")
-            if st in ("idle", "done", "unknown") and self.dialog_offen(m.get("pane_id")):
-                st = "blocked"  # herdr erkennt Start-/Auswahlfragen nicht als blocked
+            fund = None
+            if st == "working":
+                self.unerreichbar.pop(name, None)
+            elif st in ("idle", "done", "unknown"):
+                # herdr erkennt Start-/Auswahlfragen, ein erschöpftes Antigravity-Kontingent und die Codex-Ansicht
+                # „Agent command center“ nicht; die Brücke liest dafür den sichtbaren Bildschirm
+                fund = self.bildschirm_pruefen(m, art=(a or {}).get("agent")) or self.unerreichbar_merker(name)
+                if fund and fund["status"] == "kontingent":
+                    fund = self.kontingent_festhalten(name, fund)
+                if fund:
+                    st = fund["status"]
             # herdr-Namen folgen dem Prozess im Bereich; nach einem Neustart der Rolle neu setzen
             if a and a.get("name") != name and NAME_MUSTER.match(name):
                 try:
@@ -173,16 +275,27 @@ class Bruecke:
             alt = self.zustand.get(name)
             if alt != st:
                 self.zustand[name] = st
-                self.ereignis("zustand", name=name, status=st, vorher=alt)
+                self.ereignis("zustand", name=name, status=st, vorher=alt,
+                              **({"grund": fund["grund"]} if fund and st != "blocked" else {}))
                 if st == "blocked":
-                    hd.hinweis(f"{name} wartet", f"{self.team.get('projekt')}: Rolle {name} zeigt einen Frage- oder Freigabedialog.",
+                    hd.hinweis(f"{name} wartet", f"{projekt}: Rolle {name} zeigt einen Frage- oder Freigabedialog.",
                                sitzung=self.sitzung)
                     if name != "taskmanager":
                         self.meldungen.append(f"Rolle {name} ist blockiert (Frage- oder Freigabedialog). Bitte prüfen, ggf. Stufe 2 an Nils.")
+                elif st == "nicht-erreichbar":
+                    hd.hinweis(f"{name} nicht erreichbar", f"{projekt}: {fund['grund']}. {fund['hinweis']}", sitzung=self.sitzung)
+                    if name != "taskmanager":
+                        self.meldungen.append(f"Rolle {name} ist nicht erreichbar: {fund['grund']}. Keine Aufträge an {name}, "
+                                              f"bis Nils das behoben hat. {fund['hinweis']}")
+                elif st == "kontingent":
+                    hd.hinweis(f"{name}: Kontingent erschöpft", f"{projekt}: {fund['grund']}. {fund['hinweis']}", sitzung=self.sitzung)
+                    if name != "taskmanager":
+                        self.meldungen.append(f"Rolle {name}: {fund['grund']} („{fund['meldung'][:120]}“). {fund['hinweis']}")
             status["mitglieder"][name] = {
                 "status": st, "rolle": m.get("rolle"), "konto": m.get("konto"), "modell": m.get("modell"),
                 "pane_id": m.get("pane_id"), "agent": (a or {}).get("agent"), "aktiver_auftrag": self.aktiv.get(name),
                 "warteschlange": len(self.schlangen.get(name, ())),
+                **({k: fund.get(k) for k in ("grund", "hinweis", "reset") if fund.get(k)} if fund else {}),
             }
         schreibe_json(os.path.join(self.b, "status.json"), status)
 
@@ -262,9 +375,15 @@ class Bruecke:
         antwort = {"id": aid, "an": ziel, "task_id": task, "run_id": a.get("run_id"), "konto": m.get("konto"),
                    "zugestellt": None, "status": None, "ok": False, "rueckgabe": None, "zeit_start": jetzt()}
         try:
-            grund = self.bereit(m["pane_id"])
-            if grund:
-                raise hd.HerdrFehler("ziel_blockiert", f"Ziel nicht bereit: {grund}; nichts zugestellt")
+            info = self.agent_info(m["pane_id"])
+            art = info.get("agent")
+            if info.get("agent_status") in (None, "blocked", "unknown"):
+                raise hd.HerdrFehler("ziel_blockiert", f"Ziel nicht bereit: Zustand {info.get('agent_status')}; nichts zugestellt")
+            fund = self.bildschirm_pruefen(m, art=art)
+            if fund and fund["status"] == "blocked":
+                raise hd.HerdrFehler("ziel_blockiert", f"Ziel nicht bereit: {fund['grund']}; nichts zugestellt")
+            if fund:
+                raise ZielGesperrt(fund)  # Kontingent erschöpft oder nicht erreichbar: nichts zustellen
             rueck = os.path.join(m["ordner"], ".fm", "rueckgaben", f"{task}.md")
             kopf = (f"[Auftrag vom Taskmanager · Projekt {self.team.get('projekt')} · task_id {task}"
                     f"{' · run_id ' + str(a['run_id']) if a.get('run_id') else ''} · zugestellt von der Fat-Man-Brücke · "
@@ -272,9 +391,20 @@ class Bruecke:
             fuss = f"\n\nRückgabe (Rückgabevorlage) nach: {rueck}"
             text = kopf + "\n" + a["text"].strip() + fuss
             vorher = time.time()
-            r = self.rufe("agent.prompt", {"target": m["pane_id"], "text": text, "wait": {"timeout_ms": timeout_ms}},
-                          timeout=timeout_ms / 1000 + 60)
+            try:
+                r = self.rufe("agent.prompt", {"target": m["pane_id"], "text": text, "wait": {"timeout_ms": timeout_ms}},
+                              timeout=timeout_ms / 1000 + 60)
+            except hd.HerdrFehler as e:
+                if e.code != "agent_prompt_stalled":
+                    raise
+                # Die Eingabe kam nicht an: Rolle nicht erreichbar. Grund möglichst vom Bildschirm benennen.
+                fund = self.bildschirm_pruefen(m, art=art)
+                if not fund or fund["status"] not in ("kontingent", "nicht-erreichbar"):
+                    fund = {"status": "nicht-erreichbar", "hinweis": HINWEIS_STALLED,
+                            "grund": f"Eingabefeld nimmt nichts an (herdr: {e.code})"}
+                raise ZielGesperrt(dict(fund, herdr_fehler=e.code)) from e
             antwort["zugestellt"] = jetzt()
+            self.unerreichbar.pop(ziel, None)
             st = self.status_aus(r)
             if not st:
                 st = self.agent_info(m["pane_id"]).get("agent_status")
@@ -285,8 +415,28 @@ class Bruecke:
             if os.path.exists(ziel_rueck) and os.path.getmtime(ziel_rueck) >= vorher - 1:
                 antwort["rueckgabe"] = ziel_rueck
                 antwort["ok"] = True
+            if not antwort["ok"]:
+                fund = self.bildschirm_pruefen(m, art=art)
+                if fund and fund["status"] == "kontingent":
+                    raise ZielGesperrt(fund)  # ohne Rückgabe und mit Kontingentmeldung: blockiert, nicht fertig
             if st == "blocked" or not antwort["ok"]:
                 antwort["bildschirm"] = self.bildschirm(ziel, aid)
+        except ZielGesperrt as g:
+            f = g.fund
+            kontingent = f["status"] == "kontingent"
+            if kontingent:
+                f = self.kontingent_festhalten(ziel, f)
+            antwort.update(status="blockiert" if kontingent else "nicht-erreichbar",
+                           fehler="kontingent_erschoepft" if kontingent else "ziel_nicht_erreichbar",
+                           meldung=f["grund"] + (f": {f['meldung']}" if f.get("meldung") else ""),
+                           hinweis=f.get("hinweis"), bildschirm=self.bildschirm(ziel, aid))
+            if f.get("herdr_fehler"):
+                antwort["herdr_fehler"] = f["herdr_fehler"]
+            if kontingent:
+                antwort["reset"] = f.get("reset")
+            elif f.get("herdr_fehler") and not f.get("merkmal"):
+                # Eingabe hing ohne sichtbaren Grund: im Lagebild merken, sonst stünde dort wieder „wartet“
+                self.unerreichbar[ziel] = dict(f, seit=time.time())
         except hd.HerdrFehler as e:
             antwort.update(status="fehler", fehler=e.code, meldung=e.meldung, bildschirm=self.bildschirm(ziel, aid))
         except Exception as e:  # noqa: BLE001
@@ -298,11 +448,21 @@ class Bruecke:
             shutil.move(quelle, os.path.join(self.b, "erledigt", f"{aid}.json"))
         with self.sperre:
             self.aktiv.pop(ziel, None)
-        self.ereignis("auftrag_fertig", id=aid, an=ziel, task_id=task, status=antwort["status"],
-                      rueckgabe=bool(antwort["rueckgabe"]))
+        gesperrt = antwort["status"] in ("blockiert", "nicht-erreichbar")
+        if gesperrt:
+            self.ereignis("auftrag_blockiert", id=aid, an=ziel, task_id=task, status=antwort["status"],
+                          grund=antwort["fehler"], zugestellt=bool(antwort["zugestellt"]))
+        else:
+            self.ereignis("auftrag_fertig", id=aid, an=ziel, task_id=task, status=antwort["status"],
+                          rueckgabe=bool(antwort["rueckgabe"]))
         if ziel != "taskmanager":
-            wie = "Rückgabe liegt vor" if antwort["rueckgabe"] else f"keine Rückgabe, Zustand {antwort['status']}"
-            self.meldungen.append(f"Auftrag {aid} ({task} an {ziel}): {wie}. Antwort: bruecke/antworten/{aid}.json")
+            if antwort["status"] == "blockiert":
+                wie = f"blockiert, nicht fertig. {antwort['meldung'].rstrip('.…')}. {antwort['hinweis']}"
+            elif antwort["status"] == "nicht-erreichbar":
+                wie = f"nicht zugestellt, Rolle nicht erreichbar ({antwort['meldung'].rstrip('.…')}). {antwort['hinweis']}"
+            else:
+                wie = ("Rückgabe liegt vor." if antwort["rueckgabe"] else f"keine Rückgabe, Zustand {antwort['status']}.")
+            self.meldungen.append(f"Auftrag {aid} ({task} an {ziel}): {wie} Antwort: bruecke/antworten/{aid}.json")
 
     def bildschirm(self, ziel, aid):
         try:

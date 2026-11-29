@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Konto, RollenArt, RollenZustand } from '../../shared/typen.ts';
-import { resetText, verbrauchUnbekannt } from '../../shared/logik.ts';
+import { GRENZE_STANDARD, resetText, verbrauchUnbekannt } from '../../shared/logik.ts';
 import { BEGRIFFE, ROLLEN, ZUSTAND_TEXT } from './texte.ts';
 
 export function Icon({ n }: { n: string }) {
@@ -87,7 +87,8 @@ export function Begriff({ k, children }: { k: string; children?: ReactNode }) {
 
 const umfang = (r: number) => 2 * Math.PI * r;
 
-export function Kontingentring({ k, jetzt }: { k: Konto; jetzt: Date }) {
+/** Ring je Konto; die Farbe folgt der Grenze, die für das Konto gilt (rot ab der Grenze, gelb 15 Punkte davor). */
+export function Kontingentring({ k, jetzt, grenze = GRENZE_STANDARD.fuenf }: { k: Konto; jetzt: Date; grenze?: number }) {
   if (!k.bereit && k.fuenfStunden == null) {
     return (
       <div className="konto aus" data-konto={k.id}>
@@ -101,11 +102,11 @@ export function Kontingentring({ k, jetzt }: { k: Konto; jetzt: Date }) {
   }
   const f = k.fuenfStunden, w = k.woche;
   const o = umfang(40), i = umfang(31);
-  const farbe = f == null ? 'var(--text-3)' : f >= 90 ? 'var(--stop)' : f >= 75 ? 'var(--wait)' : 'var(--ink)';
+  const farbe = f == null ? 'var(--text-3)' : f >= grenze ? 'var(--stop)' : f >= grenze - 15 ? 'var(--wait)' : 'var(--ink)';
   const zeilen = [w != null ? `Woche ${Math.round(w)} %` : null, f == null ? (w != null ? '5-h-Fenster ohne Messwert' : verbrauchUnbekannt(k.id) ? 'Verbrauch nicht messbar' : 'noch keine Messwerte') : k.geschaetzt ? 'Werte geschätzt' : resetText(k.fuenfReset, jetzt)].filter(Boolean);
   const unterzeile = zeilen.map((z, i) => <span key={i} className="zeile">{z}</span>);
   return (
-    <div className="konto" data-konto={k.id}>
+    <div className="konto" data-konto={k.id} data-grenze={grenze}>
       <svg className="ring" viewBox="0 0 92 92" role="img" aria-label={`${k.name}: 5-Stunden-Fenster ${f == null ? 'unbekannt' : `${Math.round(f)} Prozent`}, Woche ${w == null ? 'unbekannt' : `${Math.round(w)} Prozent`}`}>
         <g transform="rotate(-90 46 46)">
           <circle className="bg" cx="46" cy="46" r="40" strokeWidth="7" />
