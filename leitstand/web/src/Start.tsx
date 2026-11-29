@@ -16,10 +16,19 @@ function Zustand({ s }: { s: Sitzung }) {
   return <span className="state ok"><Icon n="play" />läuft</span>;
 }
 
+/** Uhrzeit für „pausiert seit“: heute nur die Uhrzeit, sonst mit Wochentag. */
+function uhrzeit(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  if (d.toDateString() === new Date().toDateString()) return `${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
+  return d.toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
 function PauseKnopf({ s }: { s: Sitzung }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState('');
   const pausiert = !!s.pausiert;
+  const seit = s.pauseSeit ? uhrzeit(s.pauseSeit) : '';
   const umschalten = async () => {
     setLaeuft(true); setFehler('');
     try {
@@ -34,7 +43,7 @@ function PauseKnopf({ s }: { s: Sitzung }) {
         <Icon n={pausiert ? 'play' : 'pause'} />{laeuft ? 'Einen Moment …' : pausiert ? 'Fortsetzen' : 'Pause'}
       </button>
       <span className="pflicht" id={`pause-erkl-${s.projekt}`}>
-        {pausiert ? 'Pausiert: neue Aufträge warten, bis du fortsetzt.' : <>Laufendes wird fertig, Neues wartet. <Begriff k="pause">Was passiert dabei?</Begriff></>}
+        {pausiert ? `Pausiert${seit ? ` seit ${seit}` : ''}: neue Aufträge warten, bis du fortsetzt.` : <>Laufendes wird fertig, Neues wartet. <Begriff k="pause">Was passiert dabei?</Begriff></>}
       </span>
       {fehler ? <span className="fehler-inline" role="alert">{fehler}</span> : null}
     </>
@@ -152,9 +161,9 @@ export function Start({ lage, verbunden, jetzt, teil }: { lage: Lage | null; ver
                 <div className="ask-top"><Icon n="ask" /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : `${anzeigeName(f.von)} fragt`}</span><Begriff k="stufe2" /></div>
                 <p>{f.text}</p>
                 {f.entscheidungen ? <div className="entscheidung">{f.entscheidungen}</div> : null}
-                <p className="hinweis">Antworten im Leitstand kommen mit dem sicheren Freigabe-Kanal (AP6). Bis dahin antwortest du im Terminal der Rolle.</p>
               </div>
             ))}
+            {lage.fragen.length ? <p className="hinweis-fragen">So antwortest du: im Fenster der Rolle in herdr. Antworten direkt hier im Leitstand kommen später mit einem sicheren Freigabe-Weg.</p> : null}
           </section>
           <section className="panel" aria-labelledby="kont-t">
             <div className="panel-head"><h2 id="kont-t"><Begriff k="kontingent">Kontingente</Begriff></h2><a className="panel-link" href="#kontingente">Verlauf</a></div>

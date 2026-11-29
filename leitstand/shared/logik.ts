@@ -322,3 +322,7 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
     default: return e('sonst', `Brücke meldet „${kurz(r.art, 40)}“`);
   }
 }
+
+/** Stand der Schnittstelle zwischen Server und Oberfläche. Steigt, wenn die Oberfläche neue Endpunkte braucht.
+ *  Der Server sendet ihn als Kopf X-Fat-Man-Stand; fehlt er oder weicht er ab, läuft noch ein älterer Server (P1). */
+export const API_STAND = 3;

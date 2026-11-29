@@ -1,8 +1,8 @@
 // Auftragsbrett (Etappe U2): das Register eines Projekts als Spalten. Nur lesen; schreiben darf allein der Taskmanager.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import type { Brett as BrettT, BrettAuftrag, Lage, Projekt, RollenArt, Rueckgabe } from '../../shared/typen.ts';
-import { Begriff, Icon, Magnet } from './bausteine.tsx';
+import { Begriff, Icon, Magnet, ProjektWahl, Suche } from './bausteine.tsx';
 import { useHole } from './daten.ts';
 import { anzeigeName, SPALTEN } from './texte.ts';
 
@@ -79,6 +79,9 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
   const liste = projekte.daten?.map((p) => p.name) || laufend;
   const projekt = teil[1] || laufend[0] || liste[0] || '';
   const auswahl = teil[2] || '';
+  const [suche, setSuche] = useState('');
+  const q = suche.trim().toLowerCase();
+  const passt = (a: BrettAuftrag) => !q || `${a.id} ${a.titel} ${a.an ?? ''}`.toLowerCase().includes(q);
   const brett = useHole<BrettT>(projekt ? `/api/brett?projekt=${encodeURIComponent(projekt)}` : null, 5000);
   useEffect(() => { document.title = `Auftragsbrett${projekt ? ` ${projekt}` : ''} – Fat Man`; }, [projekt]);
 
@@ -88,11 +91,10 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
         <h1>Auftragsbrett</h1>
         <p className="lead">Jeder Auftrag aus dem <Begriff k="register">Register</Begriff>, auf seinem Weg von offen bis fertig. Schreiben darf nur der Taskmanager, hier liest du mit.</p>
       </div>
-      {liste.length > 1 ? (
-        <div className="seg seg-projekte" role="group" aria-label="Projekt">
-          {liste.slice(0, 8).map((p) => <a key={p} href={`#brett/${encodeURIComponent(p)}`} aria-current={p === projekt ? 'page' : undefined}>{p}{laufend.includes(p) ? <span className="lauf" aria-label=", läuft" /> : null}</a>)}
-        </div>
-      ) : null}
+      <div className="kopf-werkzeuge">
+        {projekt ? <Suche wert={suche} setze={setSuche} label="Aufträge durchsuchen" platzhalter="Auftrag, Titel oder Rolle" /> : null}
+        {liste.length > 1 ? <ProjektWahl namen={liste} laufend={laufend} aktiv={projekt} href={(p) => `#brett/${encodeURIComponent(p)}`} /> : null}
+      </div>
     </div>
   );
 
@@ -111,6 +113,7 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
   return (
     <>
       {kopf}
+      {q && b ? <p className="treffer" role="status">{b.auftraege.filter(passt).length} von {b.auftraege.length} Aufträgen passen zu „{suche.trim()}“.</p> : null}
       {brett.fehler === 'nicht gefunden' ? (
         <section className="panel leer"><p>Das Projekt „{projekt}“ gibt es nicht oder es ist geschützt.</p><a className="btn" href="#brett">Zum ersten Projekt</a></section>
       ) : brett.fehler && !b ? (
@@ -126,11 +129,11 @@ export function Brett({ lage, teil }: { lage: Lage | null; teil: string[] }) {
         <div className={`brett-flaeche${auswahl ? ' mit-rueck' : ''}`}>
           <div className="brett" aria-label={`Aufträge von ${projekt}`}>
             {SPALTEN.map((s) => {
-              const in_ = b.auftraege.filter((a) => a.spalte === s.id);
+              const in_ = b.auftraege.filter((a) => a.spalte === s.id && passt(a));
               return (
                 <section key={s.id} className="spalte" data-spalte={s.id} aria-labelledby={`sp-${s.id}`}>
                   <div className="spalte-kopf"><h2 id={`sp-${s.id}`}>{s.name}</h2><span className="count" aria-label={`${in_.length} Aufträge`}>{in_.length}</span></div>
-                  {in_.length ? <ul>{in_.map((a) => <Zettel key={a.id} a={a} projekt={projekt} aktiv={a.id === auswahl} />)}</ul> : <p className="spalte-leer">{s.leer}</p>}
+                  {in_.length ? <ul>{in_.map((a) => <Zettel key={a.id} a={a} projekt={projekt} aktiv={a.id === auswahl} />)}</ul> : <p className="spalte-leer">{q ? 'Kein Treffer.' : s.leer}</p>}
                 </section>
               );
             })}

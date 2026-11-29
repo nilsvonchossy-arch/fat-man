@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { kurzLage } from '../shared/logik.ts';
+import { API_STAND, kurzLage } from '../shared/logik.ts';
 import type { Plan, Vorlage } from '../shared/typen.ts';
 import { DEMO_PROJEKTE, demoBrett, demoKonten, demoLageVoll, demoPauseSetzen, demoProtokoll, demoRueckgabe, demoVerlauf } from './demo.ts';
 import { brett, konten, lage, pauseSetzen, projekte, protokoll, rueckgabe, umgebung, verlauf } from './quellen.ts';
@@ -27,7 +27,7 @@ const SICHERHEIT = {
 };
 
 function json(res: http.ServerResponse, code: number, daten: unknown) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SICHERHEIT });
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Fat-Man-Stand': String(API_STAND), ...SICHERHEIT });
   res.end(JSON.stringify(daten));
 }
 

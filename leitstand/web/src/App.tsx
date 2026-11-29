@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Assistent } from './Assistent.tsx';
 import { Icon, IconSprite, Marke } from './bausteine.tsx';
 import { Brett } from './Brett.tsx';
-import { teile, useJetzt, useLage } from './daten.ts';
+import { teile, useJetzt, useLage, useServerAlt } from './daten.ts';
 import { Hilfe } from './Hilfe.tsx';
 import { Kontingente } from './Kontingente.tsx';
 import { Protokolle } from './Protokolle.tsx';
@@ -31,6 +31,7 @@ export function App() {
   const [thema, setThema] = useState<Thema>(startThema);
   const hash = useHash();
   const { lage, verbunden } = useLage();
+  const serverAlt = useServerAlt();
   const jetzt = useJetzt();
   const teil = teile(hash);
   const m = /^#neu\/(\d)/.exec(hash);
@@ -65,6 +66,11 @@ export function App() {
       </header>
       {!schritt ? nav('nav-schmal') : null}
       <main id="inhalt" tabIndex={-1}>
+        {serverAlt ? (
+          <p className="hinweis-alt" role="alert"><Icon n="warn" />
+            <span>Der Leitstand-Server läuft noch in einer älteren Fassung als diese Seite. Deshalb fehlen manche Bereiche oder zeigen „nicht erreichbar“. Starte den Leitstand neu: Server-Fenster schließen, dann über das Tray oder <code>werkzeuge\leitstand.cmd</code> wieder starten.</span>
+          </p>
+        ) : null}
         {schritt ? <Assistent schritt={schritt} konten={lage?.konten || []} />
           : bereich === 'brett' ? <Brett lage={lage} teil={teil} />
           : bereich === 'kontingente' ? <Kontingente lage={lage} teil={teil} jetzt={jetzt} />

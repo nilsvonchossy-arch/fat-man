@@ -44,6 +44,7 @@ export function demoLage(): Lage {
 /* ---------- Ausbau AP10: Beispieldaten für Brett, Rückgaben, Verlauf, Protokoll, Pause (synthetisch) ---------- */
 
 const demoPause = new Set<string>();
+const demoPauseZeit = new Map<string, string>();
 export function demoPauseSetzen(projekt: string, an: boolean): { ok: boolean; fehler?: string } {
   if (!['csv-tool', 'fm-probe'].includes(projekt)) return { ok: false, fehler: 'Für dieses Projekt läuft kein Team mit Brücke.' };
   if (an) demoPause.add(projekt); else demoPause.delete(projekt);
@@ -54,6 +55,9 @@ export function demoLageVoll(): Lage {
   const l = demoLage();
   for (const s of l.sitzungen) {
     s.pausiert = demoPause.has(s.projekt);
+    if (!s.pausiert) demoPauseZeit.delete(s.projekt);
+    else if (!demoPauseZeit.has(s.projekt)) demoPauseZeit.set(s.projekt, new Date().toISOString());
+    s.pauseSeit = demoPauseZeit.get(s.projekt) ?? null;
     if (s.pausiert && s.zustand === 'laeuft') s.zustand = 'pausiert';
   }
   l.fragen.push({ id: 'fm-probe:entscheidungen', projekt: 'fm-probe', von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.',

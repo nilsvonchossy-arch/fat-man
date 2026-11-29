@@ -20,6 +20,7 @@ export interface Sitzung {
   projekt: string;
   /** Pause von Nils über den Leitstand (bruecke/pause.json): keine neuen Aufträge. */
   pausiert?: boolean;
+  pauseSeit?: string | null; // ISO-Zeit aus pause.json, nur während der Pause
   seit: string | null;   // ISO-Zeit des Teamstarts
   zustand: SitzungsZustand;
   fertig: number;        // erledigte Aufträge laut Register

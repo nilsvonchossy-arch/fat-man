@@ -83,12 +83,13 @@ export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzunge
     }
     const offen = entscheidungenOffen(steuer);
     if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
-    const pausiert = pauseAktiv(steuer);
+    const pinfo = pauseInfo(steuer);
+    const pausiert = pinfo.pausiert;
     let zustand: Sitzung['zustand'] = 'laeuft';
     if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
     else if (mitglieder.some((x) => x.zustand === 'fragt')) zustand = 'wartet';
     else if (pausiert) zustand = 'pausiert';
-    out.push({ projekt, pausiert, seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder });
+    out.push({ projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder });
   }
   return { herdr: snap.erreichbar, sitzungen: out, fragen };
 }
@@ -352,8 +353,14 @@ export function entscheidungenOffen(steuer: string): string | null {
 }
 
 /** Pause von Nils (bruecke/pause.json). Nur ein echtes true zählt, wie in der Brücke. */
+export function pauseInfo(steuer: string): { pausiert: boolean; seit: string | null } {
+  const p = liesJson<{ pausiert?: unknown; seit?: unknown }>(path.join(steuer, 'bruecke', 'pause.json'));
+  const an = p?.pausiert === true;
+  return { pausiert: an, seit: an && typeof p?.seit === 'string' ? p.seit : null };
+}
+
 export function pauseAktiv(steuer: string): boolean {
-  return liesJson<{ pausiert?: unknown }>(path.join(steuer, 'bruecke', 'pause.json'))?.pausiert === true;
+  return pauseInfo(steuer).pausiert;
 }
 
 /** Pause setzen oder aufheben. Nur für laufende Fat-Man-Teams (bruecke/team.json); Ereignis ins Protokoll der Brücke. */

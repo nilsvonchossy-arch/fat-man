@@ -1,5 +1,5 @@
 // Kontingente (Etappe U2): Stand und Verlauf je Konto aus den echten Messwerten (verbrauch/<konto>/log.jsonl).
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { grenzeSatz, resetText, tempo } from '../../shared/logik.ts';
 import type { Konto, KontoVerlauf, Lage, VerlaufPunkt } from '../../shared/typen.ts';
 import { Begriff, Icon, Kontingentring } from './bausteine.tsx';
@@ -21,23 +21,38 @@ function linie(ps: VerlaufPunkt[], wert: (p: VerlaufPunkt) => number | null, x: 
 }
 
 function Kurve({ v, tage, jetzt }: { v: KontoVerlauf; tage: number; jetzt: number }) {
+  // Die Zeichenfläche folgt der echten Breite (Maßstab 1): auf dem Telefon bleibt die Schrift lesbar, statt mitzuschrumpfen.
+  const rahmen = useRef<HTMLDivElement>(null);
+  const [breite, setBreite] = useState(B);
+  useEffect(() => {
+    const el = rahmen.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => { if (e.contentRect.width > 0) setBreite(Math.round(e.contentRect.width)); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const b = Math.min(B, Math.max(300, breite));
+  const schmal = b < 600;
+  const h = schmal ? 200 : H;
   const von = jetzt - tage * 86400;
-  const x = (t: number) => L + ((t - von) / (jetzt - von)) * (B - L - R);
-  const y = (p: number) => O + (1 - p / 100) * (H - O - U);
-  const ticks = tage === 1 ? [24, 18, 12, 6, 0].map((h) => ({ t: jetzt - h * 3600, l: h === 0 ? 'jetzt' : `vor ${h} h` }))
-    : [7, 5, 3, 1, 0].map((d) => ({ t: jetzt - d * 86400, l: d === 0 ? 'heute' : `vor ${d} T.` }));
+  const x = (t: number) => L + ((t - von) / (jetzt - von)) * (b - L - R);
+  const y = (p: number) => O + (1 - p / 100) * (h - O - U);
+  const ticks = tage === 1 ? (schmal ? [24, 12, 0] : [24, 18, 12, 6, 0]).map((s) => ({ t: jetzt - s * 3600, l: s === 0 ? 'jetzt' : `vor ${s} h` }))
+    : (schmal ? [7, 3, 0] : [7, 5, 3, 1, 0]).map((d) => ({ t: jetzt - d * 86400, l: d === 0 ? 'heute' : `vor ${d} T.` }));
   const letzter = [...v.punkte].reverse().find((p) => p.fuenf != null || p.woche != null);
   const beschreibung = `${v.name}: ${letzter ? `5-Stunden-Fenster ${letzter.fuenf ?? 'unbekannt'} Prozent, Woche ${letzter.woche ?? 'unbekannt'} Prozent` : 'keine Messwerte'} im gewählten Zeitraum`;
   return (
-    <svg className="kurve" viewBox={`0 0 ${B} ${H}`} role="img" aria-label={beschreibung}>
-      {[0, 50, 100].map((p) => <g key={p}><line className="raster" x1={L} x2={B - R} y1={y(p)} y2={y(p)} /><text className="achse" x={L - 8} y={y(p) + 4} textAnchor="end">{p} %</text></g>)}
-      <line className="grenze" x1={L} x2={B - R} y1={y(90)} y2={y(90)} />
-      <text className="grenze-text" x={B - R} y={y(90) - 5} textAnchor="end">Grenze 90 %</text>
-      {ticks.map((k) => <text key={k.t} className="achse" x={x(k.t)} y={H - 8} textAnchor={k.t === jetzt ? 'end' : 'middle'}>{k.l}</text>)}
-      <path className="serie woche" d={linie(v.punkte, (p) => p.woche, x, y)} />
-      <path className="serie fuenf" d={linie(v.punkte, (p) => p.fuenf, x, y)} />
-      {letzter?.fuenf != null ? <circle className="ende" cx={x(letzter.t)} cy={y(letzter.fuenf)} r="4" /> : null}
-    </svg>
+    <div ref={rahmen} className="kurve-rahmen">
+      <svg className="kurve" viewBox={`0 0 ${b} ${h}`} role="img" aria-label={beschreibung}>
+        {[0, 50, 100].map((p) => <g key={p}><line className="raster" x1={L} x2={b - R} y1={y(p)} y2={y(p)} /><text className="achse" x={L - 8} y={y(p) + 4} textAnchor="end">{p} %</text></g>)}
+        <line className="grenze" x1={L} x2={b - R} y1={y(90)} y2={y(90)} />
+        <text className="grenze-text" x={b - R} y={y(90) - 5} textAnchor="end">Grenze 90 %</text>
+        {ticks.map((k) => <text key={k.t} className="achse" x={x(k.t)} y={h - 8} textAnchor={k.t === jetzt ? 'end' : 'middle'}>{k.l}</text>)}
+        <path className="serie woche" d={linie(v.punkte, (p) => p.woche, x, y)} />
+        <path className="serie fuenf" d={linie(v.punkte, (p) => p.fuenf, x, y)} />
+        {letzter?.fuenf != null ? <circle className="ende" cx={x(letzter.t)} cy={y(letzter.fuenf)} r="4" /> : null}
+      </svg>
+    </div>
   );
 }
 

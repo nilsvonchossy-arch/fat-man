@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { API_STAND } from '../../shared/logik.ts';
 import type { Lage } from '../../shared/typen.ts';
 
 export async function hole<T>(pfad: string): Promise<T> {
   const r = await fetch(pfad, { headers: { Accept: 'application/json' } });
+  merkeStand(r.headers.get('X-Fat-Man-Stand'));
   if (!r.ok) throw new Error(`${pfad}: ${r.status}`);
   return r.json() as Promise<T>;
 }
@@ -61,4 +63,28 @@ export function useJetzt(ms = 30000): Date {
   const [jetzt, setJetzt] = useState(() => new Date());
   useEffect(() => { const t = setInterval(() => setJetzt(new Date()), ms); return () => clearInterval(t); }, [ms]);
   return jetzt;
+}
+
+// P1: Ein Server, der vor einem Update gestartet wurde, sendet keinen oder einen alten Stand-Kopf.
+// Die Oberfläche sagt dann klar „Leitstand neu starten“ statt nur „nicht erreichbar“.
+let serverAlt = false;
+const hoerer = new Set<() => void>();
+function merkeStand(stand: string | null) {
+  const alt = stand !== String(API_STAND);
+  if (alt === serverAlt) return;
+  serverAlt = alt;
+  for (const f of hoerer) f();
+}
+
+export function useServerAlt(): boolean {
+  const [alt, setAlt] = useState(serverAlt);
+  useEffect(() => {
+    const f = () => setAlt(serverAlt);
+    hoerer.add(f);
+    const pruefe = () => { fetch('/api/kurz', { headers: { Accept: 'application/json' } }).then((r) => merkeStand(r.headers.get('X-Fat-Man-Stand'))).catch(() => {}); };
+    pruefe();
+    const t = setInterval(pruefe, 60000);
+    return () => { hoerer.delete(f); clearInterval(t); };
+  }, []);
+  return alt;
 }

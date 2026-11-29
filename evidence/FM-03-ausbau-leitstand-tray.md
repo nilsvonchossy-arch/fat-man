@@ -75,8 +75,63 @@ Befunde nach Schwere:
 | 5 | Umsetzungstreue | 3 | Detektor nicht gelaufen (Binärdatei); sloplint sauber, eine Plantafel-Sprache in allen Bereichen |
 | | **Gesamt** | **16/20** | gut |
 
-## 4. Offen (für den nächsten Schritt mit Nils)
+## 4. Runde 2 (2026-11-29): Render-Stufe, Finish-Review, P1–P3
 
-1. hallmark `sloplint --render` (Freigabe `puppeteer-core`), danach die Abschluss-Prüfung (Finish-Review, `gates.md` § 6) am Render.
-2. P1–P3 aus der Kritik beheben.
-3. Tray 1.1 veröffentlichen (das installierte Tray fragt danach seine Rechte neu ab) und Leitstand neu starten.
+Freigabe Nils („Ja, weiter“): `puppeteer-core` 25.19.0 von npm in den Scratchpad (mit Abhängigkeiten 31 MB statt geschätzter 6,5 MB, `--ignore-scripts`, nicht im Repo). Browser: Chromium aus dem Playwright-Cache. Demo-Server auf Port 4799 mit eigenem Temp-Ordner, der echte Leitstand auf 4747 blieb unberührt. `vite build` minifiziert das CSS nicht mehr (`cssMinify: false`), damit die Render-Stufe den Stempel liest.
+
+### 4.1 hallmark `sloplint --render` (5 Adressen + Tray, Faltungen 1280/1440/1920, ganze Seiten 1440 und 375)
+
+| Lauf | Ergebnis |
+|---|---|
+| 1 (vorher) | 6 FAIL, 5 REFLEX, 5 WARN: 34 `.seg` ragt bei 375 px über den Rand; 40 Kontrast „läuft“ 4,38:1 und Fußnoten-Begriff 4,29:1, Feldrand 1,49:1; 49a „5-h-Fenster“ bricht um; 39b Höhen; F19 vier Schriftschnitte; 29 Glas an Kopfleiste und schmaler Navigation |
+| 2 | 2 FAIL (Suchfeld-Rand 2,91:1), 4 WAIVED |
+| 3 (nachher) | **0 FAIL, 0 REFLEX, 0 WARN, 4 WAIVED** (ein Waiver 39b im Stempel: `button.term` steht als Wort im Fließtext, `button.row-main` ist die ganze Sitzungszeile) |
+
+Behoben: `.seg` bricht um; `--ok` dunkler, Fußnoten-Begriff in `--text-2`; neuer Token `--feld-rand` (≥ 3:1) für Auswahl und Suchfelder; `.term` ohne Umbruch; Kopfleiste und schmale Navigation fest statt Glas (Waiver 29 entfällt); 5xx-Schnitte auf 400 (drei Schnitte: 400/600/700); Tray-Knopf `.link` mindestens 32 px.
+
+### 4.2 hallmark Finish-Review (frischer Kontext, Hilfsagent nach `gates.md` § 6)
+
+Erstes Wort: **fix**, 5 Befunde. Bewertung gegen die neuen Aufnahmen:
+
+| # | Befund | Ergebnis |
+|---|---|---|
+| 1 | Hilfe 375: Ablaufbild abgeschnitten und winzig | resolved: unter 640 px als Schrittliste mit Rollenfarbe |
+| 2 | Kontingente 375: Kurven briefmarkengroß | resolved: Zeichenfläche folgt der echten Breite (Maßstab 1), weniger Achsenmarken |
+| 3 | Übersicht 1440: leere halbe Spalte; „Ohne Messwerte“ zwei Ringe in breiter Karte | partial: Ringe als Zeile; die Spaltenhöhe hängt an der Zahl der Sitzungen (mit echten Teams voll), rechts bleibt bewusst „Wartet auf dich“ oben |
+| 4 | Doppelter Absatz mit Fachwort AP6 unter „Wartet auf dich“ | resolved: einmal unter der Liste, in Klartext |
+| 5 | Navigation 375 schneidet bei „Pr…“ ab; Protokoll-Filter in drei Zeilen | 5a resolved: Navigation bricht in zwei Zeilen um; 5b answered: Projekt, Art und Suche werden alle gebraucht |
+
+Nicht verwässern (laut Review): Rollenfarben der Schilder, Ampelsatz als erster Satz, ruhige weiße Karten auf dem feinen Raster.
+
+### 4.3 P1–P3 aus der impeccable-Kritik
+
+- **P1 behoben:** Server sendet `X-Fat-Man-Stand` (`API_STAND = 3` in `shared/logik.ts`); die Oberfläche prüft ihn bei jeder Abfrage und alle 60 s und zeigt bei fehlendem oder altem Stand einen Hinweis „Leitstand neu starten“ mit Weg (Tray oder `werkzeuge\leitstand.cmd`).
+- **P2 behoben:** eine Projektwahl (`ProjektWahl`) in Brett und Protokoll, laufende Projekte mit Punkt; Suche in Brett (Auftrag, Titel, Rolle; Trefferzeile als `role=status`) und Protokoll (Text, Auftrag, Rolle, Projekt); Escape leert.
+- **P3 behoben:** „Pausiert seit 14:20 Uhr“ aus `pause.json`; gezielter Ersatz bei `prefers-reduced-motion` (Ortswechsel, Federn und Schimmer fallen weg, Farbe und Deckkraft blenden kurz) statt globaler 1 ms.
+
+### 4.4 impeccable: Kritik und Audit am Render (Runde 2)
+
+| Heuristik | vorher | nachher | Grund |
+|---|---|---|---|
+| 1 Sichtbarkeit des Zustands | 3 | 4 | Pause mit Uhrzeit, Trefferzahl der Suche, Hinweis bei altem Server |
+| 4 Konsistenz | 3 | 4 | eine Projektwahl, ein Suchfeld in beiden Listen |
+| 7 Effizienz | 2 | 3 | Suche in Brett und Protokoll; weiter keine Tastenkürzel im Leitstand |
+| 9 Fehler erkennen und beheben | 3 | 4 | „nicht erreichbar“ nach Update wird zu einer klaren nächsten Handlung |
+| übrige (2, 3, 5, 6, 8, 10) | 18 | 18 | unverändert; 8: doppelter Absatz entfernt, Kontingente-Karte bleibt dicht |
+| **Summe** | **29/40** | **33/40** | gut |
+
+| Dimension | vorher | nachher | Grund |
+|---|---|---|---|
+| Barrierefreiheit | 3 | 4 | Kontrast gemessen am Render (Text ≥ 4,5:1, Feldränder ≥ 3:1), Suchfelder beschriftet, gezielter Bewegungs-Ersatz |
+| Leistung | 3 | 3 | unverändert; CSS jetzt unminifiziert (lokales Werkzeug, Stempel bleibt lesbar) |
+| Themen | 4 | 4 | neuer Token in hell und dunkel |
+| Responsiv | 3 | 4 | 375 px gerendert ohne Überlauf, Kurve und Ablauf eigens für schmal |
+| Umsetzungstreue | 3 | 3 | sloplint mit Render-Stufe sauber; der Detektor von impeccable (Binärdatei-Download) lief weiterhin nicht |
+| **Gesamt** | **16/20** | **18/20** | gut |
+
+Tests: Leitstand 45 Unit + 37 Browser (5 neue: Suche Brett, Suche/Projektwahl Protokoll, Pause seit, alter Server, aktueller Server), Tray 13 Unit, Typprüfung grün.
+
+## 5. Offen
+
+1. Tray 1.1 veröffentlichen (das installierte Tray fragt danach seine Rechte neu ab) und den Leitstand neu starten, damit der neue Server läuft.
+2. Optional: Tastenkürzel im Leitstand (Heuristik 7), Hilfe durchsuchbar (Heuristik 10), Detektor von impeccable nach Freigabe.

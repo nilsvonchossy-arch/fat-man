@@ -119,3 +119,24 @@ export function Kontingentring({ k, jetzt }: { k: Konto; jetzt: Date }) {
     </div>
   );
 }
+
+/** Projektwahl in Brett und Protokoll: eine Form überall (P2). Laufende Projekte tragen einen Punkt; das aktive bleibt immer sichtbar. */
+export function ProjektWahl({ namen, laufend, aktiv, href, alle }: { namen: string[]; laufend: string[]; aktiv: string; href: (p: string) => string; alle?: boolean }) {
+  const zeige = namen.slice(0, 8);
+  if (aktiv && !zeige.includes(aktiv)) zeige.push(aktiv);
+  return (
+    <div className="seg seg-projekte" role="group" aria-label="Projekt">
+      {alle ? <a href={href('')} aria-current={!aktiv ? 'page' : undefined}>Alle Projekte</a> : null}
+      {zeige.map((p) => <a key={p} href={href(p)} aria-current={p === aktiv ? 'page' : undefined}>{p}{laufend.includes(p) ? <span className="lauf" aria-label=", läuft" /> : null}</a>)}
+    </div>
+  );
+}
+
+/** Suchfeld für Listen; Escape leert es. */
+export function Suche({ wert, setze, label, platzhalter }: { wert: string; setze: (s: string) => void; label: string; platzhalter: string }) {
+  return (
+    <label className="suche"><span className="sr">{label}</span>
+      <input type="search" value={wert} placeholder={platzhalter} onChange={(e) => setze(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setze(''); }} />
+    </label>
+  );
+}

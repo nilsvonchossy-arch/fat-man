@@ -60,7 +60,7 @@ test.describe('Protokolle', () => {
     await expect(page).toHaveURL(/#protokolle\/alle\/problem$/);
     await expect(page.locator('.ereignis[data-art="problem"]').first()).toBeVisible();
     await expect(page.locator('.ereignis:not([data-art="problem"])')).toHaveCount(0);
-    await page.locator('.filterleiste select').selectOption('fm-probe');
+    await page.getByRole('group', { name: 'Projekt' }).getByRole('link', { name: /^fm-probe/ }).click();
     await expect(page).toHaveURL(/#protokolle\/fm-probe\/problem$/);
     await expect(page.locator('.ereignis')).toHaveCount(1);
     await expect(page.locator('.ereignis')).toContainText('Prüfer fragt etwas');
@@ -126,4 +126,48 @@ test('Schutz der neuen Schnittstellen', async ({ request }) => {
   expect((await request.post('/api/pause', { headers: { 'X-Fat-Man': '1' }, data: { projekt: 'gibt-es-nicht', pausiert: true } })).status()).toBe(400);
   const v = await (await request.get('/api/verlauf?tage=1')).json();
   expect(v.map((x: { konto: string }) => x.konto)).toEqual(['konto2', 'codex']);
+});
+
+test.describe('Ausbau 2: Suche, Pause seit, Server-Stand', () => {
+  test('Suche filtert das Auftragsbrett, Escape leert sie', async ({ page }) => {
+    await page.goto('/#brett/csv-tool');
+    await expect(page.locator('.zettel').first()).toBeVisible();
+    const alle = await page.locator('.zettel').count();
+    await page.getByLabel('Aufträge durchsuchen').fill('JSON');
+    await expect(page.locator('.zettel')).toHaveCount(1);
+    await expect(page.locator('.treffer')).toHaveText(`1 von ${alle} Aufträgen passen zu „JSON“.`);
+    await page.getByLabel('Aufträge durchsuchen').press('Escape');
+    await expect(page.locator('.zettel')).toHaveCount(alle);
+  });
+
+  test('Suche filtert das Protokoll, Projektwahl wie im Brett', async ({ page }) => {
+    await page.goto('/#protokolle');
+    await expect(page.locator('.ereignis').first()).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Projekt' }).getByRole('link', { name: 'Alle Projekte' })).toHaveAttribute('aria-current', 'page');
+    await page.getByLabel('Protokoll durchsuchen').fill('T-005');
+    await expect(page.locator('.ereignis').first()).toContainText('T-005');
+    for (const t of await page.locator('.ereignis').allTextContents()) expect(t).toContain('T-005');
+    await page.getByLabel('Protokoll durchsuchen').fill('gibt es nicht');
+    await expect(page.getByText('Keine Einträge zu „gibt es nicht“.')).toBeVisible();
+  });
+
+  test('Pause zeigt, seit wann', async ({ page }) => {
+    await page.goto('/');
+    const csv = page.locator('.row', { hasText: 'csv-tool' }).first();
+    await csv.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByText(/Pausiert seit \d\d:\d\d Uhr: neue Aufträge warten/)).toBeVisible();
+    await csv.getByRole('button', { name: 'Fortsetzen' }).click();
+  });
+
+  test('Älterer Server: klarer Hinweis zum Neustart', async ({ page }) => {
+    await page.route('**/api/kurz', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    await page.goto('/');
+    await expect(page.getByRole('alert').filter({ hasText: 'älteren Fassung' })).toBeVisible();
+  });
+
+  test('Aktueller Server: kein Hinweis', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'älteren Fassung' })).toHaveCount(0);
+  });
 });

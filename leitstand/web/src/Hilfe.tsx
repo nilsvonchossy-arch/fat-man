@@ -37,6 +37,16 @@ function Ablaufbild() {
   );
 }
 
+// Dasselbe Ablaufbild als Liste für schmale Bildschirme (dort ist das Bild zu klein zum Lesen).
+const ABLAUF_SCHRITTE: [RollenArt | 'nils', string, string][] = [
+  ['nils', 'Du', 'gibst das Ziel und die Freigaben vor.'],
+  ['orchestrator', 'Orchestrator', 'plant die Etappen.'],
+  ['taskmanager', 'Taskmanager', 'teilt sie in Aufträge und vergibt sie über die Brücke.'],
+  ['worker', 'Worker', 'schreiben den Code und liefern eine Rückgabe.'],
+  ['pruefer', 'Prüfer', 'prüft jede Lieferung.'],
+  ['tester', 'Register', 'zählt den Auftrag erst nach PASS als fertig.'],
+];
+
 const ABLAEUFE: { titel: string; text: string; link: string; knopf: string }[] = [
   { titel: 'Ein Team starten', text: 'Projekt wählen, Vorlage nehmen, Anbieter je Rolle prüfen, Grenzen setzen, starten. Der Assistent führt dich durch sechs Schritte.', link: '#neu/1', knopf: 'Neue Sitzung' },
   { titel: 'Sehen, wo du gebraucht wirst', text: 'Die Ampel oben in der Übersicht sagt es in einem Satz. Gelb heißt: Eine Rolle fragt dich etwas, rechts unter „Wartet auf dich“ steht was.', link: '#start', knopf: 'Zur Übersicht' },
@@ -62,6 +72,12 @@ export function Hilfe() {
       <section className="panel hilfe-block" aria-labelledby="h-ablauf">
         <div className="panel-head"><h2 id="h-ablauf">So arbeitet dein Team</h2></div>
         <div className="ablauf-rahmen"><Ablaufbild /></div>
+        <ol className="ablauf-schritte" aria-label="Ablauf in Schritten">
+          {ABLAUF_SCHRITTE.map(([rolle, wer, was]) => (
+            <li key={wer} style={{ '--c': rolle === 'nils' ? 'var(--ink)' : `var(${ROLLEN[rolle].farbe})` } as CSSProperties}><b>{wer}</b> {was}</li>
+          ))}
+          <li className="zurueck"><Icon n="ask" /> Fragen der Stufe 2 kommen zu dir zurück.</li>
+        </ol>
       </section>
       <div className="hilfe-raster">
         <section className="panel hilfe-block" aria-labelledby="h-wie">
