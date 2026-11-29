@@ -476,9 +476,11 @@ def kennzahlen(d):
     tasks_geliefert = set(lieferer)
     tasks_nacharbeit = {t for t in tasks_geliefert if runden.get(t, 0) > 0 or fails.get(t, 0) > 0}
 
-    # Zeitanteile und Leerlauf
+    # Zeitanteile und Leerlauf (aktiver Zeitraum), Arbeitszeit für den Verbrauch (ganzes Projekt)
     sek = _zeitanteile(d, aktiv_von, aktiv_bis)
-    konten, punkte_rolle = _verbrauch(d, rollen, min(von, team_start or von) if von else 0, bis or 0, grenze)
+    projekt_von = min(von, team_start or von) if von else 0
+    sek_gesamt = _zeitanteile(d, projekt_von, bis)
+    konten, punkte_rolle = _verbrauch(d, rollen, projekt_von, bis or 0, grenze)
 
     rollen_out = {}
     for name, r in rollen.items():
@@ -492,33 +494,36 @@ def kennzahlen(d):
                 luecken.append(round((y["start"] - x["ende"]) / 60, 1))
         meine_tasks = {a["task"] for a in ra if a["ok"]} if r["art"] == "worker" else set()
         p = punkte_rolle.get(name)
+        # Verbrauch zählt nur je Arbeitsstunde: Zustand „arbeitet“, sonst die Dauer der eigenen Zustellungen
+        arbeit_s = sek_gesamt.get(name, {}).get("arbeitet", 0) or sum((a["ende"] - a["start"]) for a in ra if a["start"] and a["ende"])
+        arbeit_h = round(arbeit_s / 3600, 2)
         rollen_out[name] = dict(r, auftraege=len(ra), geliefert=sum(1 for a in ra if a["ok"]),
                                 ohne_rueckgabe=sum(1 for a in ra if not a["ok"] and a["status"] not in ("blockiert", "nicht-erreichbar")),
                                 runden=sum(runden.get(t, 0) for t in meine_tasks), fail=sum(fails.get(t, 0) for t in meine_tasks),
                                 tasks=len(meine_tasks), tasks_nacharbeit=len(meine_tasks & tasks_nacharbeit),
                                 dauer_median_min=median(a["dauer_min"] for a in ra if a["ok"]),
                                 warten_bis_naechster_min=median(luecken), anteile=anteile,
-                                punkte=p, pro_stunde=round(p / laufzeit_h, 2) if p is not None and laufzeit_h >= 0.25 else None)
+                                punkte=p, arbeit_h=arbeit_h, pro_stunde=round(p / arbeit_h, 2) if p is not None and arbeit_h >= 0.1 else None)
 
     # Modelle: je Anbieter, Modell und Rollenart
     modelle = {}
     for name, r in rollen_out.items():
         key = (r["anbieter"], r["modell"], r["art"])
         m = modelle.setdefault(key, {"anbieter": r["anbieter"], "modell": r["modell"], "art": r["art"], "rollen": 0, "auftraege": 0,
-                                     "tasks": 0, "tasks_nacharbeit": 0, "punkte": 0.0, "laufzeit_h": 0.0, "gemessen": False})
+                                     "tasks": 0, "tasks_nacharbeit": 0, "punkte": 0.0, "arbeit_h": 0.0, "gemessen": False})
         m["rollen"] += 1
         m["auftraege"] += r["auftraege"]
         m["tasks"] += r["tasks"]
         m["tasks_nacharbeit"] += r["tasks_nacharbeit"]
-        if r["punkte"] is not None:  # nur gemessene Rollen zählen für Prozent pro Stunde
+        if r["punkte"] is not None and r["arbeit_h"] > 0:  # nur gemessene Rollen mit Arbeitszeit zählen
             m["punkte"] += r["punkte"]
             m["gemessen"] = True
-            m["laufzeit_h"] += laufzeit_h
+            m["arbeit_h"] += r["arbeit_h"]
     for m in modelle.values():
         m["nacharbeit_quote"] = anteil(m["tasks_nacharbeit"], m["tasks"]) if m["art"] == "worker" else None
-        m["pro_stunde"] = round(m["punkte"] / m["laufzeit_h"], 2) if m["gemessen"] and m["laufzeit_h"] >= 0.25 else None
+        m["pro_stunde"] = round(m["punkte"] / m["arbeit_h"], 2) if m["gemessen"] and m["arbeit_h"] >= 0.25 else None
         m["punkte"] = round(m["punkte"], 1)
-        m["laufzeit_h"] = round(m["laufzeit_h"], 2)
+        m["arbeit_h"] = round(m["arbeit_h"], 2)
 
     # Fließband: geliefert -> Prüfauftrag
     pruef_warten = []
@@ -528,7 +533,9 @@ def kennzahlen(d):
                   and (a["task"] == t or str(a["task"]).startswith(f"{t}-") or str(a["task"]).startswith(f"{t}."))]
         if folgen:
             pruef_warten.append(round((min(folgen) - ende) / 60, 1))
-    worker_leerlauf = [r["anteile"].get("wartet", 0.0) for r in rollen_out.values() if r["art"] == "worker" and r["anteile"]]
+    # Leerlauf nur mit Lieferungen: ohne Aufträge sagt Warten nichts über die Zahl der Worker
+    worker_leerlauf = [r["anteile"].get("wartet", 0.0) for r in rollen_out.values()
+                       if r["art"] == "worker" and r["anteile"]] if worker_auf and any(a["ok"] for a in worker_auf) else []
 
     # Regeln
     r16 = 0
@@ -665,9 +672,13 @@ def empfehlungen(kz, ohne=()):
     vorschlag = {"rollen": dict(zahl_art), "zuordnung": {k: dict(v) for k, v in inst.items()}, "begruendung": []}
     worker = [r for r in rollen.values() if r["art"] == "worker"]
     worker_auftraege = sum(r["auftraege"] for r in worker)
+    # Unter MIN_AUFTRAEGE Lieferungen gibt es zur Besetzung nur Beobachtungen: Sie wirken nie und heißen nie „übernimmt Fat Man“
+    genug = (s.get("geliefert") or 0) >= MIN_AUFTRAEGE
 
     def neu(eid, art, stufe, titel, text, belege, sicher=True, ziel=None, kandidat=None):
-        e = {"id": eid, "art": art, "stufe": stufe, "sicherheit": "empfehlung" if sicher else "beobachtung",
+        if art == "start" and not genug:
+            sicher = False
+        e = {"id": eid, "art": art, "stufe": stufe if sicher else 0, "sicherheit": "empfehlung" if sicher else "beobachtung",
              "titel": titel, "text": text, "belege": belege}
         if ziel:
             e["ziel"] = ziel
@@ -679,7 +690,7 @@ def empfehlungen(kz, ohne=()):
         return e
 
     def anwenden(eid, sicher=True):
-        return sicher and eid not in ohne
+        return sicher and genug and eid not in ohne
 
     voll = [k for k, v in kz["konten"].items() if v["zeit_ueber_grenze_min"] > 0 or v["erschoepft"]]
     frei = [k for k, v in kz["konten"].items() if k not in voll and v["gemessen"]]
@@ -767,14 +778,21 @@ def empfehlungen(kz, ohne=()):
             anders = next((r for r in rollen.values() if r["anbieter"] != p["anbieter"] and r["anbieter"] != "gemini"), None) \
                 or next((r for r in rollen.values() if r["anbieter"] != p["anbieter"]), None)
             text = f"Der Prüfer arbeitete beim selben Anbieter wie {'die Worker' if len(worker) > 1 else 'der Worker'} ({p['anbieter']}). "
-            text += (f"Nächstes Mal den Prüfer auf {KONTO_NAMEN.get(anders['konto'], anders['konto'])} legen (Regel 19)." if anders
-                     else "Für eine unabhängige Prüfung einen zweiten Anbieter ins Team nehmen (Regel 19).")
-            neu("pruefer-anbieter", "start", 1, "Prüfer beim anderen Anbieter", text,
-                {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]}, True, {"kennzahl": "r19_gleicher_anbieter", "richtung": "sinken"})
-            if anwenden("pruefer-anbieter"):
-                if anders:
+            if anders:
+                text += f"Nächstes Mal den Prüfer auf {KONTO_NAMEN.get(anders['konto'], anders['konto'])} legen (Regel 19)."
+                neu("pruefer-anbieter", "start", 1, "Prüfer beim anderen Anbieter", text,
+                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]}, True, {"kennzahl": "r19_gleicher_anbieter", "richtung": "sinken"})
+                if anwenden("pruefer-anbieter"):
                     vorschlag["zuordnung"]["pruefer"] = {"konto": anders["konto"], "modell": None if anders["modell"] == "standard" else anders["modell"]}
-                vorschlag["begruendung"].append(text)
+                    vorschlag["begruendung"].append(text)
+            else:
+                # Im Team gibt es keinen zweiten Anbieter: Fat Man kann die Besetzung nicht selbst umstellen, nur ehrlich sagen, was fehlt
+                text += ("Im Team arbeitet kein zweiter Anbieter. Für eine unabhängige Prüfung beim nächsten Start einen zweiten "
+                         "Anbieter einplanen, z. B. Codex, sobald er angemeldet ist (Regel 19).")
+                neu("pruefer-anbieter", "hinweis", 0, "Prüfer beim anderen Anbieter: kein zweiter Anbieter im Team", text,
+                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"], "anbieter_im_team": sorted({r["anbieter"] for r in rollen.values()})})
+                vorschlag["begruendung"].append("Kein zweiter Anbieter im Team: Der Prüfer bleibt beim selben Anbieter wie die Worker. "
+                                                "Plane für eine unabhängige Prüfung einen zweiten Anbieter ein (Regel 19).")
 
     # Tester ohne Arbeit
     tester = [r for r in rollen.values() if r["art"] == "tester"]
@@ -817,16 +835,23 @@ def empfehlungen(kz, ohne=()):
             f"{kz['regeln']['r16_auftrag_ueber_grenze']} Auftrag/Aufträge gingen an ein Konto über {zahl(kz['grenze']['fuenf'], 0)} % ({kz['grenze']['regel']}).",
             {"r16": kz["regeln"]["r16_auftrag_ueber_grenze"]})
 
+    for e in out:  # was nicht in den Vorschlag einging, steht dort auch
+        if e["art"] == "start" and (e["sicherheit"] == "beobachtung" or e.get("verworfen")):
+            vorschlag["begruendung"].append(f"Nicht übernommen: {e['titel']} ({'von dir verworfen' if e.get('verworfen') else 'Beobachtung, noch zu wenige Daten'}).")
+    if not genug:
+        vorschlag["begruendung"].insert(0, f"Nur {s.get('geliefert') or 0} Lieferung{'' if (s.get('geliefert') or 0) == 1 else 'en'} mit Rückgabe: "
+                                           "zu wenig, um die Besetzung zu beurteilen. Der Vorschlag bleibt beim bisherigen Team.")
     gleich = vorschlag["rollen"] == zahl_art and vorschlag["zuordnung"] == inst
     vorschlag["veraendert"] = not gleich
-    if gleich:
+    if gleich and not vorschlag["begruendung"]:
         vorschlag["begruendung"].append("Das Team passte: Für ein ähnliches Projekt dieselbe Besetzung.")
     return out, vorschlag
 
 
 # ======================= Bericht =======================
 
-ANTEIL_NAMEN = (("arbeitet", "arbeitet"), ("wartet", "wartet"), ("fragt", "fragt"), ("unerreichbar", "nicht erreichbar"), ("kontingent", "Kontingent"))
+ANTEIL_NAMEN = (("arbeitet", "arbeitet"), ("wartet", "wartet"), ("fragt", "fragt"), ("unerreichbar", "nicht erreichbar"), ("kontingent", "Kontingent"),
+                ("aus", "läuft nicht"))
 
 
 def bericht_md(a):
@@ -834,14 +859,16 @@ def bericht_md(a):
     z = []
     z.append(f"# Projektauswertung {a['projekt']} ({time.strftime('%d.%m.%Y %H:%M', time.localtime(zeit(a['zeit'])))}, Anlass: {a['anlass']})")
     z.append("")
-    kurz = (f"{s['geliefert']} von {s['auftraege']} Zustellungen mit Rückgabe, {s['tasks_geliefert']} Aufträge geliefert, "
-            f"davon {prozent(s['erstanlauf_quote'])} im ersten Anlauf. Worker warteten {prozent(s['leerlauf_worker'])} der aktiven Zeit.")
+    kurz = (f"{s['geliefert']} von {s['auftraege']} Zustellungen mit Rückgabe, {s['tasks_geliefert']} Aufträge geliefert"
+            + (f", davon {prozent(s['erstanlauf_quote'])} im ersten Anlauf." if s["erstanlauf_quote"] is not None else ".")
+            + (f" Worker warteten {prozent(s['leerlauf_worker'])} der aktiven Zeit." if s["leerlauf_worker"] is not None else ""))
     if s["punkte_gesamt"] is not None:
-        kurz += f" Verbrauch {zahl(s['punkte_gesamt'])} Punkte im 5-h-Fenster, {zahl(s['punkte_je_auftrag'])} je Lieferung."
+        kurz += f" Verbrauch {zahl(s['punkte_gesamt'])} Punkte im 5-h-Fenster" + (f", {zahl(s['punkte_je_auftrag'])} je Lieferung." if s["punkte_je_auftrag"] is not None else ".")
     z.append(f"**Kurz:** {kurz}")
     z.append("")
+    aktiv = f"aktiv {zahl(a['zeitraum']['aktiv_h'])} h" if s["auftraege"] else "keine Zustellungen"
     z.append(f"Zeitraum: {a['zeitraum']['von'] or '–'} bis {a['zeitraum']['bis'] or '–'} (Laufzeit {zahl(a['zeitraum']['laufzeit_h'])} h, "
-             f"aktiv {zahl(a['zeitraum']['aktiv_h'])} h). Register: {s['register']['fertig']} von {s['register']['gesamt']} fertig. "
+             f"{aktiv}). Register: {s['register']['fertig']} von {s['register']['gesamt']} fertig. "
              f"Grenze: {zahl(a['grenze']['fuenf'], 0)} % ({a['grenze']['regel']}).")
     z.append("")
     z.append("## Rollen")
@@ -856,9 +883,9 @@ def bericht_md(a):
     if not a["empfehlungen"]:
         z.append("- Keine. Das Projekt lief ohne auffällige Muster.")
     for i, e in enumerate(a["empfehlungen"], 1):
-        stufe = {0: "Hinweis", 1: "Stufe 1, übernimmt Fat Man", 2: "Stufe 2, entscheidet Nils"}[e["stufe"]]
-        sicher = "" if e["sicherheit"] == "empfehlung" else " (Beobachtung, noch wenige Daten)"
-        z.append(f"{i}. **{e['titel']}** [{stufe}]{sicher}: {e['text']}")
+        stufe = ("Beobachtung, noch zu wenige Daten, wirkt nicht" if e["sicherheit"] == "beobachtung"
+                 else {0: "Hinweis", 1: "Stufe 1, übernimmt Fat Man", 2: "Stufe 2, entscheidet Nils"}[e["stufe"]])
+        z.append(f"{i}. **{e['titel']}** [{stufe}]: {e['text']}")
     z.append("")
     z.append("## Teamvorschlag für das nächste Projekt")
     tv = a["teamvorschlag"]
@@ -873,12 +900,18 @@ def bericht_md(a):
     z.append(f"- Regel 18 (Rückgabe ohne Commit): {'nicht prüfbar' if r['r18_rueckgabe_ohne_commit'] is None else r['r18_rueckgabe_ohne_commit']}")
     z.append(f"- Regel 19 (Prüfung beim selben Anbieter): {r['r19_gleicher_anbieter']}")
     z.append(f"- R-012 (Zustellung in einen Dialog): {r['r012_ziel_blockiert']}")
-    z.append(f"- Eskalationen: {a['eskalationen']['funk']} Funk-Meldungen, Entscheidungen je Stufe {a['eskalationen']['entscheidungen'] or 'keine'}")
-    if a.get("kalibrierung"):
+    stufen = ", ".join(f"Stufe {k}: {v}" for k, v in sorted(a["eskalationen"]["entscheidungen"].items())) or "keine"
+    z.append(f"- Eskalationen: {a['eskalationen']['funk']} Funk-Meldungen, Entscheidungen {stufen}")
+    kal = a.get("kalibrierung") or {}
+    if kal.get("genutzt") or kal.get("verworfen") or kal.get("grund"):
         z.append("")
         z.append("## Gemessener Verbrauch (für die Schätzung im Assistenten)")
-        for k, v in a["kalibrierung"].items():
-            z.append(f"- {k.replace('|', ' · ')}: {zahl(v['pro_stunde'])} % pro Stunde und Rolle ({zahl(v['laufzeit_h'])} Rollenstunden)")
+        if kal.get("grund"):
+            z.append(f"- Nicht kalibriert: {kal['grund']}.")
+        for k, v in (kal.get("genutzt") or {}).items():
+            z.append(f"- {k.replace('|', ' · ')}: {zahl(v['pro_stunde'])} % pro Arbeitsstunde und Rolle ({zahl(v['arbeit_h'])} Arbeitsstunden), übernommen")
+        for k, v in (kal.get("verworfen") or {}).items():
+            z.append(f"- {k.replace('|', ' · ')}: {zahl(v['pro_stunde'])} % pro Arbeitsstunde, nicht übernommen: {v['grund']}")
     if a.get("wirkung"):
         z.append("")
         z.append("## Wirkung früherer Änderungen")
@@ -921,37 +954,73 @@ def protokoll(ordner, art, **felder):
         f.write(json.dumps({"zeit": iso(time.time()), "art": art, **felder}, ensure_ascii=False) + "\n")
 
 
+def startwert(anbieter, modell):
+    """Grober Startwert in Prozent des 5-h-Fensters pro Arbeitsstunde und Rolle (wie startwertProStunde in
+    leitstand/shared/logik.ts; gemeinsame Fälle in tests/gemeinsam/startwerte.json)."""
+    m = str(modell or "").lower()
+    if anbieter == "claude":
+        return 9.0 if "opus" in m else 1.5 if "haiku" in m else 4.0
+    if anbieter == "codex":
+        return 2.5 if ("luna" in m or "mini" in m) else 5.0
+    if anbieter == "gemini":
+        return 5.0 if ("lite" in m or m.endswith("-low")) else 7.0 if "flash" in m else 10.0
+    return 4.0
+
+
+KAL_MIN_ARBEIT_H = 0.25     # so viel Arbeitszeit braucht eine Messung je Anbieter und Modell
+KAL_FAKTOR = (0.25, 5.0)    # plausibel ist ein Viertel bis das Fünffache des Startwerts; sonst nicht automatisch übernehmen
+
+
 def _kalibrieren(ordner, a):
-    """Verbrauch je Anbieter und Modell über Projekte (nach Rollenstunden gewichtet). Stufe 1, mit Protokoll."""
-    pfad = os.path.join(ordner, "kalibrierung.json")
-    k = lies_json(pfad) or {"werte": {}}
-    alt = json.loads(json.dumps(k.get("werte", {})))
+    """Verbrauch je Anbieter und Modell über Projekte, gewichtet nach Arbeitsstunden. Stufe 1, mit Protokoll.
+    Nur aus echter Arbeit: Das Projekt braucht mindestens MIN_AUFTRAEGE Lieferungen, gezählt wird nur Zeit im Zustand
+    „arbeitet“ (sonst die Dauer der Zustellungen). Werte außerhalb von KAL_FAKTOR × Startwert gelten als unplausibel
+    (z. B. fast 0 aus Leerlauf) und werden nur vermerkt, nie übernommen."""
+    aus = {"genutzt": {}, "verworfen": {}}
+    if (a["summe"].get("geliefert") or 0) < MIN_AUFTRAEGE:
+        aus["grund"] = f"weniger als {MIN_AUFTRAEGE} Lieferungen, keine Kalibrierung"
+        return aus
     neu_werte = {}
     for m in a["modelle"]:
         if m["pro_stunde"] is None or m["anbieter"] == "gemini":
             continue
         key = f"{m['anbieter']}|{str(m['modell']).lower()}"
-        x = neu_werte.setdefault(key, {"punkte": 0.0, "laufzeit_h": 0.0})
+        x = neu_werte.setdefault(key, {"punkte": 0.0, "arbeit_h": 0.0, "anbieter": m["anbieter"], "modell": m["modell"]})
         x["punkte"] += m["punkte"]
-        x["laufzeit_h"] += m["laufzeit_h"]
+        x["arbeit_h"] += m["arbeit_h"]
+    for key, x in list(neu_werte.items()):
+        wert = round(x["punkte"] / x["arbeit_h"], 2) if x["arbeit_h"] else None
+        sw = startwert(x["anbieter"], x["modell"])
+        if x["arbeit_h"] < KAL_MIN_ARBEIT_H or wert is None:
+            aus["verworfen"][key] = {"pro_stunde": wert, "arbeit_h": round(x["arbeit_h"], 2), "grund": "zu wenig Arbeitszeit"}
+            del neu_werte[key]
+        elif not (KAL_FAKTOR[0] * sw <= wert <= KAL_FAKTOR[1] * sw):
+            aus["verworfen"][key] = {"pro_stunde": wert, "arbeit_h": round(x["arbeit_h"], 2), "startwert": sw,
+                                     "grund": f"unplausibel (Startwert {zahl(sw)} %, erlaubt {zahl(KAL_FAKTOR[0] * sw)} bis {zahl(KAL_FAKTOR[1] * sw)} %)"}
+            del neu_werte[key]
+    if aus["verworfen"]:
+        protokoll(ordner, "kalibrierung_verworfen", projekt=a["projekt"], auswertung=a["id"], werte=aus["verworfen"])
     if not neu_werte:
-        return {}
+        return aus
+    pfad = os.path.join(ordner, "kalibrierung.json")
+    k = lies_json(pfad) or {"werte": {}}
+    alt = json.loads(json.dumps(k.get("werte", {})))
     for key, x in neu_werte.items():
         w = k["werte"].setdefault(key, {"messungen": []})
         w["messungen"] = [mm for mm in w["messungen"] if mm["projekt"] != a["projekt"]][-9:]
-        w["messungen"].append({"projekt": a["projekt"], "punkte": round(x["punkte"], 1), "laufzeit_h": round(x["laufzeit_h"], 2), "zeit": a["zeit"]})
+        w["messungen"].append({"projekt": a["projekt"], "punkte": round(x["punkte"], 1), "arbeit_h": round(x["arbeit_h"], 2), "zeit": a["zeit"]})
         punkte = sum(mm["punkte"] for mm in w["messungen"])
-        stunden = sum(mm["laufzeit_h"] for mm in w["messungen"])
+        stunden = sum(mm["arbeit_h"] for mm in w["messungen"])
         w["pro_stunde"] = round(punkte / stunden, 2) if stunden else None
-        w["laufzeit_h"] = round(stunden, 2)
+        w["arbeit_h"] = round(stunden, 2)
         w["projekte"] = len({mm["projekt"] for mm in w["messungen"]})
+        aus["genutzt"][key] = {"pro_stunde": round(x["punkte"] / x["arbeit_h"], 2), "arbeit_h": round(x["arbeit_h"], 2)}
     k["stand"] = a["zeit"]
     k["vorher"] = alt
     schreibe_json(pfad, k)
     protokoll(ordner, "kalibriert", projekt=a["projekt"], auswertung=a["id"],
               werte={key: k["werte"][key]["pro_stunde"] for key in neu_werte})
-    return {key: {"pro_stunde": round(x["punkte"] / x["laufzeit_h"], 2) if x["laufzeit_h"] else None, "laufzeit_h": round(x["laufzeit_h"], 2)}
-            for key, x in neu_werte.items()}
+    return aus
 
 
 def _kennwert(a, kennzahl):
@@ -1176,13 +1245,13 @@ def auswerten(steuer, anlass="abruf", zustand=None, mit_git=True, jetzt=None):
 
 def kurzfassung(a):
     s = a["summe"]
-    teile = [f"{s['tasks_geliefert']} Aufträge geliefert, {prozent(s['erstanlauf_quote'])} im ersten Anlauf"]
+    teile = [f"{s['tasks_geliefert']} Aufträge geliefert" + (f", {prozent(s['erstanlauf_quote'])} im ersten Anlauf" if s["erstanlauf_quote"] is not None else "")]
     if s["leerlauf_worker"] is not None:
         teile.append(f"Leerlauf der Worker {prozent(s['leerlauf_worker'])}")
     if s["punkte_je_auftrag"] is not None:
         teile.append(f"{zahl(s['punkte_je_auftrag'])} Punkte je Lieferung")
     wichtig = [e["titel"] for e in a["empfehlungen"] if e["sicherheit"] == "empfehlung"][:4]
-    return "; ".join(teile) + "." + (f" Empfehlungen: {'; '.join(wichtig)}." if wichtig else " Keine Empfehlungen.")
+    return "; ".join(teile) + "." + (f" Empfehlungen und Hinweise: {'; '.join(wichtig)}." if wichtig else " Keine Empfehlungen.")
 
 
 # ======================= Entscheidungen aus dem Leitstand =======================

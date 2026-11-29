@@ -77,7 +77,8 @@ export function pruefHinweis(plan: Pick<Plan, 'rollen' | 'zuordnung'>): string |
   return andere ? null : 'Prüfer und alle Worker arbeiten beim selben Anbieter. Besser: Prüfer oder einen Worker auf den anderen Anbieter legen, damit unabhängig geprüft wird.';
 }
 
-/** Grobe Startwerte: Prozent des 5-h-Fensters pro Stunde und Rolle. Werden durch gemessene Werte ersetzt (AP11). */
+/** Grobe Startwerte: Prozent des 5-h-Fensters pro Arbeitsstunde und Rolle. Werden durch gemessene Werte ersetzt (AP11);
+ *  dieselben Werte rechnet fm_lernen.startwert (Plausibilitätsgrenze), Abgleich in tests/gemeinsam/startwerte.json. */
 export function startwertProStunde(konto: KontoId, modell: string): number {
   const m = modell.toLowerCase();
   if (ANBIETER_VON[konto] === 'claude') return m.includes('opus') ? 9 : m.includes('haiku') ? 1.5 : 4;
@@ -87,14 +88,14 @@ export function startwertProStunde(konto: KontoId, modell: string): number {
   return 4;
 }
 
-/** Ab so vielen gemessenen Rollenstunden ersetzt der Messwert den Startwert. */
+/** Ab so vielen gemessenen Arbeitsstunden ersetzt der Messwert den Startwert. */
 export const KALIBRIERUNG_MIN_STUNDEN = 0.5;
 
 /** Gemessener Verbrauch je Anbieter und Modell (fm-auswertung.py, Schlüssel „anbieter|modell“), falls genug Messzeit vorliegt. */
 export function messwert(konto: KontoId, modell: string, kal?: Kalibrierung | null): KalibrierWert | null {
   if (!kal || verbrauchUnbekannt(konto)) return null;
   const w = kal.werte?.[`${ANBIETER_VON[konto]}|${(modell || 'standard').toLowerCase()}`];
-  return w && w.pro_stunde != null && w.laufzeit_h >= KALIBRIERUNG_MIN_STUNDEN ? w : null;
+  return w && w.pro_stunde != null && w.arbeit_h >= KALIBRIERUNG_MIN_STUNDEN ? w : null;
 }
 
 export function verbrauchProStunde(konto: KontoId, modell: string, kal?: Kalibrierung | null): number {

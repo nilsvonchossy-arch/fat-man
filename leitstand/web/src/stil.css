@@ -660,6 +660,7 @@ kbd { display: inline-block; min-width: 22px; padding: 4px 8px; border-radius: 6
 .anteile i[data-k="fragt"], .leg-anteil[data-k="fragt"] { background: var(--wait); }
 .anteile i[data-k="unerreichbar"], .leg-anteil[data-k="unerreichbar"], .anteile i[data-k="kontingent"], .leg-anteil[data-k="kontingent"] { background: var(--stop); }
 .legend .leg-anteil { width: 10px; height: 10px; border-radius: 3px; }
+.anteile i[data-k="aus"], .leg-anteil[data-k="aus"] { background: repeating-linear-gradient(45deg, var(--text-3) 0 2px, transparent 2px 4px); }
 .panel > .legend-links { margin: 8px 20px 16px; }
 .lern-raster { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; margin: 20px 0; align-items: start; }
 .empf-liste, .wirkung-liste, .muster-liste, .begruendung { list-style: none; margin: 0; padding: 0; }

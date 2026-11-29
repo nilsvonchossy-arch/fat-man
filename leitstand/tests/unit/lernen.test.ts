@@ -7,9 +7,9 @@ import path from 'node:path';
 import { ereignisAus, grenzeAusRegeln, messwert, planAusStartvorschlag, pruefePlan, schaetzung, schaetzungGemessen, startwertProStunde, verbrauchProStunde, vorlagenMitWissen, VORLAGEN, vorschlagZuordnung } from '../../shared/logik.ts';
 import { demoKonten, demoLernen, demoLernenAktion } from '../../server/demo.ts';
 import { kalibrierungAktiv, lernenAktion, lernenLesen, wissenLesen } from '../../server/lernen.ts';
-import type { Kalibrierung, Plan, Startvorschlag } from '../../shared/typen.ts';
+import type { Kalibrierung, KontoId, Plan, Startvorschlag } from '../../shared/typen.ts';
 
-const KAL: Kalibrierung = { werte: { 'claude|opus': { pro_stunde: 2.4, laufzeit_h: 9.6, projekte: 3 }, 'codex|gpt-6-luna': { pro_stunde: 0.4, laufzeit_h: 0.3, projekte: 1 } } };
+const KAL: Kalibrierung = { werte: { 'claude|opus': { pro_stunde: 2.4, arbeit_h: 9.6, projekte: 3 }, 'codex|gpt-6-luna': { pro_stunde: 0.4, arbeit_h: 0.3, projekte: 1 } } };
 
 describe('Gemessener Verbrauch statt Startwert', () => {
   it('Messwert ab 0,5 Rollenstunden, sonst Startwert; Gemini bleibt vorsichtig geschätzt', () => {
@@ -18,7 +18,7 @@ describe('Gemessener Verbrauch statt Startwert', () => {
     expect(verbrauchProStunde('konto1', 'Opus', KAL)).toBe(2.4); // Anbieter, nicht Konto
     expect(verbrauchProStunde('codex', 'gpt-6-luna', KAL)).toBe(2.5); // zu wenig Messzeit
     expect(verbrauchProStunde('konto2', 'opus', null)).toBe(9);
-    expect(messwert('agy', 'opus', { werte: { 'gemini|opus': { pro_stunde: 1, laufzeit_h: 9, projekte: 2 } } })).toBeNull();
+    expect(messwert('agy', 'opus', { werte: { 'gemini|opus': { pro_stunde: 1, arbeit_h: 9, projekte: 2 } } })).toBeNull();
   });
   it('Schätzung des Teams und Kennzeichnung „gemessen“', () => {
     const plan: Pick<Plan, 'rollen' | 'zuordnung'> = { rollen: { orchestrator: 1, taskmanager: 1, worker: 1, pruefer: 0, tester: 0 },
@@ -64,6 +64,14 @@ describe('Protokoll: Auswertung und Frühwarnung', () => {
     expect(ereignisAus('p', { zeit: z, art: 'auswertung', anlass: 'projektende', empfehlungen: 5 })).toMatchObject({ art: 'sonst', text: 'Projekt ausgewertet (Projektende), 5 Empfehlungen' });
     expect(ereignisAus('p', { zeit: z, art: 'fruehwarnung', text: 'worker-2 wartet seit 34 min ohne Auftrag' })).toMatchObject({ art: 'problem', text: 'Frühwarnung an den Taskmanager: worker-2 wartet seit 34 min ohne Auftrag' });
     expect(ereignisAus('p', { zeit: z, art: 'lernen_fehler', grund: 'x' })?.art).toBe('problem');
+  });
+});
+
+describe('Startwerte: gleiche Fälle wie die Python-Auswertung', () => {
+  it('tests/gemeinsam/startwerte.json', () => {
+    const datei = path.resolve(import.meta.dirname, '..', '..', '..', 'tests', 'gemeinsam', 'startwerte.json');
+    const { faelle } = JSON.parse(fs.readFileSync(datei, 'utf8')) as { faelle: { konto: KontoId; modell: string; wert: number }[] };
+    for (const c of faelle) expect({ ...c, ist: startwertProStunde(c.konto, c.modell) }).toEqual({ ...c, ist: c.wert });
   });
 });
 

@@ -1,0 +1,13 @@
+{
+ "hinweis": "Grobe Startwerte (Prozent des 5-h-Fensters pro Arbeitsstunde und Rolle): leitstand/shared/logik.ts startwertProStunde und werkzeuge/wsl/fm_lernen.py startwert müssen gleich rechnen. Die Plausibilitätsgrenze der Kalibrierung hängt daran.",
+ "faelle": [
+  {"konto": "konto2", "anbieter": "claude", "modell": "opus", "wert": 9},
+  {"konto": "konto1", "anbieter": "claude", "modell": "sonnet", "wert": 4},
+  {"konto": "konto2", "anbieter": "claude", "modell": "haiku", "wert": 1.5},
+  {"konto": "codex", "anbieter": "codex", "modell": "gpt-6.2-sol", "wert": 5},
+  {"konto": "codex", "anbieter": "codex", "modell": "gpt-6-luna", "wert": 2.5},
+  {"konto": "agy", "anbieter": "gemini", "modell": "gemini-3.8-flash-high", "wert": 7},
+  {"konto": "agy", "anbieter": "gemini", "modell": "gemini-3.8-flash-low", "wert": 5},
+  {"konto": "agy", "anbieter": "gemini", "modell": "gemini-2.5-pro", "wert": 10}
+ ]
+}

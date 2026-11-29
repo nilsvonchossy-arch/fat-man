@@ -102,7 +102,7 @@ export interface Plan {
 }
 
 /* ---------- Lernen (AP11): Auswertung, Empfehlungen, Wissen über Projekte ---------- */
-export interface KalibrierWert { pro_stunde: number | null; laufzeit_h: number; projekte: number }
+export interface KalibrierWert { pro_stunde: number | null; arbeit_h: number; projekte: number } // je Arbeitsstunde und Rolle
 export interface Kalibrierung { stand?: string; werte: Record<string, KalibrierWert> }
 export interface Startvorschlag {
   id: string; projekt: string; zeit: string; rollen: Rollenzahl;

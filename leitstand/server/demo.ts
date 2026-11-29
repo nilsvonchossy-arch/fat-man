@@ -163,8 +163,9 @@ function demoAuswertung(projekt: 'csv-tool' | 'fm-probe'): Auswertung {
         'worker-1': { name: 'worker-1', art: 'worker', konto: 'codex', anbieter: 'codex', modell: 'gpt-6.2-sol', auftraege: 2, geliefert: 2, tasks: 2, tasks_nacharbeit: 0, runden: 0, fail: 0, dauer_median_min: 22, anteile: { arbeitet: 0.82, wartet: 0.18 }, punkte: 5, pro_stunde: 2.8 },
         pruefer: { name: 'pruefer', art: 'pruefer', konto: 'konto2', anbieter: 'claude', modell: 'opus', auftraege: 2, geliefert: 2, tasks: 0, tasks_nacharbeit: 0, runden: 0, fail: 0, dauer_median_min: 6, anteile: { arbeitet: 0.2, wartet: 0.65, fragt: 0.15 }, punkte: 2, pro_stunde: 1.1 },
       },
-      regeln: { r16_auftrag_ueber_grenze: 0, r18_rueckgabe_ohne_commit: 0, r19_gleicher_anbieter: 0, r012_ziel_blockiert: 0 }, probleme: [], empfehlungen: [],
-      teamvorschlag: { rollen: { orchestrator: 0, taskmanager: 1, worker: 1, pruefer: 1, tester: 0 }, zuordnung: { taskmanager: { konto: 'konto2', modell: 'sonnet' }, 'worker-1': { konto: 'codex', modell: 'gpt-6.2-sol' }, pruefer: { konto: 'konto2', modell: 'opus' } }, begruendung: ['Das Team passte: Für ein ähnliches Projekt dieselbe Besetzung.'], veraendert: false },
+      regeln: { r16_auftrag_ueber_grenze: 0, r18_rueckgabe_ohne_commit: 0, r19_gleicher_anbieter: 0, r012_ziel_blockiert: 0 }, probleme: [],
+      empfehlungen: [{ id: 'modell-billiger-claude-opus', art: 'start', stufe: 0, sicherheit: 'beobachtung', titel: 'Günstigeres Modell statt opus versuchen', text: 'Der Prüfer auf opus lieferte 2 Prüfungen ohne Nacharbeit. Für eine Empfehlung sind das noch zu wenige Daten.', belege: { tasks: 2 } }],
+      teamvorschlag: { rollen: { orchestrator: 0, taskmanager: 1, worker: 1, pruefer: 1, tester: 0 }, zuordnung: { taskmanager: { konto: 'konto2', modell: 'sonnet' }, 'worker-1': { konto: 'codex', modell: 'gpt-6.2-sol' }, pruefer: { konto: 'konto2', modell: 'opus' } }, begruendung: ['Nur 2 Lieferungen mit Rückgabe: zu wenig, um die Besetzung zu beurteilen. Der Vorschlag bleibt beim bisherigen Team.', 'Nicht übernommen: Günstigeres Modell statt opus versuchen (Beobachtung, noch zu wenige Daten).'], veraendert: false },
       wirkung: [], grenze: { fuenf: 70, regel: 'Grundregel 16' } };
   }
   return {
@@ -207,8 +208,8 @@ function demoWissen(): Wissen {
   return {
     projekte: [{ id: csv.id, projekt: 'csv-tool', zeit: csv.zeit, probleme: csv.probleme }, { id: 'fm-probe-20261128-180000', projekt: 'fm-probe', zeit: demoAuswertung('fm-probe').zeit, probleme: [] }],
     kalibrierung: { stand: csv.zeit, werte: {
-      'claude|opus': { pro_stunde: 2.4, laufzeit_h: 9.6, projekte: 3 }, 'claude|sonnet': { pro_stunde: 2.3, laufzeit_h: 12.4, projekte: 3 },
-      'codex|gpt-6.2-sol': { pro_stunde: 3.2, laufzeit_h: 6.2, projekte: 2 }, 'codex|gpt-6-luna': { pro_stunde: 0.4, laufzeit_h: 0.3, projekte: 1 } } },
+      'claude|opus': { pro_stunde: 2.4, arbeit_h: 9.6, projekte: 3 }, 'claude|sonnet': { pro_stunde: 2.3, arbeit_h: 12.4, projekte: 3 },
+      'codex|gpt-6.2-sol': { pro_stunde: 3.2, arbeit_h: 6.2, projekte: 2 }, 'codex|gpt-6-luna': { pro_stunde: 0.4, arbeit_h: 0.3, projekte: 1 } } },
     startvorschlag: sv,
     aenderungen: [
       aenderung(`${csv.id}/pruefer-anbieter`, 'Prüfer beim anderen Anbieter', 'csv-tool', 'aktiv', { kennzahl: 'r19_gleicher_anbieter', richtung: 'sinken', ausgangswert: 4 }),

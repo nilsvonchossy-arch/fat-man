@@ -15,6 +15,7 @@
   - Brücke: Auswertung bei fertigem Register und auf Anfrage (`fm-auftrag.py auswerten`), Frühwarnung an den Taskmanager.
   - Leitstand: Bereich „Lernen“. Der Assistent nutzt gemessene Verbrauchswerte, bietet den Startvorschlag an und vermerkt ihn beim Start (`lernen-start.json`).
   - Rollen: Taskmanager, Orchestrator und Verbesserungsanalyst nutzen die Auswertung; Skill `lernschleife` Schritt 0.
+  - Nach der Echtdaten-Probe (Projekt `test`): Verbrauch nur je Arbeitsstunde, Kalibrierung erst ab 3 Lieferungen und nur innerhalb von ¼ bis 5 × Startwert. Unter 3 Lieferungen nur Beobachtungen (Stufe 0, wirken nie). Der Teamvorschlag begründet ehrlich, auch ohne zweiten Anbieter.
 
 ## 1.0.0 (in Arbeit, noch nicht getaggt)
 

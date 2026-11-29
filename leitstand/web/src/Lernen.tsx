@@ -10,7 +10,7 @@ import { anzeigeName, rollenLabel, ROLLEN } from './texte.ts';
 const prozent = (x: number | null | undefined) => (x == null ? '–' : `${Math.round(x * 100)} %`);
 const zahl = (x: number | null | undefined, n = 1) => (x == null ? '–' : x.toLocaleString('de-DE', { maximumFractionDigits: n }));
 const STUFE: Record<number, string> = { 0: 'Hinweis', 1: 'Stufe 1 · übernimmt Fat Man', 2: 'Stufe 2 · deine Entscheidung' };
-const ANTEILE: [keyof Auswertung['rollen'][string]['anteile'], string][] = [['arbeitet', 'arbeitet'], ['wartet', 'wartet'], ['fragt', 'fragt'], ['unerreichbar', 'nicht erreichbar'], ['kontingent', 'Kontingent']];
+const ANTEILE: [keyof Auswertung['rollen'][string]['anteile'], string][] = [['arbeitet', 'arbeitet'], ['wartet', 'wartet'], ['fragt', 'fragt'], ['unerreichbar', 'nicht erreichbar'], ['kontingent', 'Kontingent'], ['aus', 'läuft nicht']];
 const KENNZAHL: Record<string, string> = {
   leerlauf_worker: 'Leerlauf der Worker', nacharbeit_quote: 'Nacharbeit', punkte_je_auftrag: 'Punkte je Lieferung', schlange_median_min: 'Wartezeit in der Schlange (min)',
   zeit_ueber_grenze_min: 'Zeit über der Grenze (min)', r19_gleicher_anbieter: 'Prüfungen beim selben Anbieter', fliessband_naechster_median_min: 'Warten bis zum nächsten Auftrag (min)',
@@ -37,8 +37,7 @@ function EmpfehlungKarte({ e, entscheidung, entscheiden, laeuft }: { e: Empfehlu
   return (
     <li className="empf" data-id={e.id} data-stufe={e.stufe}>
       <div className="empf-kopf">
-        <span className={`stufe s${e.stufe}`}>{STUFE[e.stufe]}</span>
-        {e.sicherheit === 'beobachtung' ? <span className="stufe beob">Beobachtung, noch wenige Daten</span> : null}
+        {e.sicherheit === 'beobachtung' ? <span className="stufe beob">Beobachtung, noch zu wenige Daten</span> : <span className={`stufe s${e.stufe}`}>{STUFE[e.stufe]}</span>}
         {e.kandidat ? <span className="stufe beob">Kandidat {e.kandidat}</span> : null}
         {stand ? <span className="empf-stand" data-stand={entscheidung || 'auto'}>{stand}</span> : null}
       </div>
@@ -173,7 +172,7 @@ export function Lernen({ lage, teil }: { lage: Lage | null; teil: string[] }) {
           <div className="panel-head"><h2 id="wissen-t">Was Fat Man schon gelernt hat</h2><span className="leise">aus {w.projekte.length} Projekt{w.projekte.length === 1 ? '' : 'en'}</span></div>
           <div className="wissen">
             <div>
-              <h3>Verbrauch je Rolle und Stunde</h3>
+              <h3>Verbrauch je Rolle und Arbeitsstunde</h3>
               {kal.length ? (
                 <table className="kal-tabelle">
                   <thead><tr><th scope="col">Anbieter · Modell</th><th scope="col">gemessen</th><th scope="col">Startwert</th><th scope="col">Grundlage</th></tr></thead>
@@ -183,7 +182,7 @@ export function Lernen({ lage, teil }: { lage: Lage | null; teil: string[] }) {
                     return (
                       <tr key={k} data-schluessel={k}>
                         <td>{anbieter} · {modell}</td><td><b>{zahl(v.pro_stunde)} %</b></td><td>{zahl(startwertProStunde(konto, modell))} %</td>
-                        <td>{v.laufzeit_h < 0.5 ? 'zu wenig Messzeit' : `${v.projekte} Projekt${v.projekte === 1 ? '' : 'e'}, ${zahl(v.laufzeit_h)} Rollenstunden`}</td>
+                        <td>{v.arbeit_h < 0.5 ? 'zu wenig Arbeitszeit' : `${v.projekte} Projekt${v.projekte === 1 ? '' : 'e'}, ${zahl(v.arbeit_h)} Arbeitsstunden`}</td>
                       </tr>);
                   })}</tbody>
                 </table>) : <p className="empty-ok">Noch keine Messwerte.</p>}

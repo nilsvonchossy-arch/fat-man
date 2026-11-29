@@ -26,7 +26,7 @@ test.describe('Lernen', () => {
     await expect(page.locator('.team-vorschlag')).toContainText('Prüfer');
     await expect(page.locator('.team-vorschlag .tags .mag').filter({ hasText: 'Tester' })).toHaveCount(0);
     await expect(page.locator('.kal-tabelle tr[data-schluessel="claude|opus"]')).toContainText('2,4 %');
-    await expect(page.locator('.kal-tabelle tr[data-schluessel="codex|gpt-6-luna"]')).toContainText('zu wenig Messzeit');
+    await expect(page.locator('.kal-tabelle tr[data-schluessel="codex|gpt-6-luna"]')).toContainText('zu wenig Arbeitszeit');
     await expect(page.locator('.wirkung-liste li[data-status="gewirkt"]')).toContainText('19 → 6 (csv-tool)');
     await expect(page.locator('.muster-liste li')).toHaveCount(2);
     await ohneQuerscroll(page);
@@ -37,7 +37,13 @@ test.describe('Lernen', () => {
     await page.locator('.seg-projekte a', { hasText: 'fm-probe' }).click();
     await expect(page).toHaveURL(/#lernen\/fm-probe$/);
     await expect(page.getByRole('heading', { name: 'Auswertung fm-probe' })).toBeVisible();
-    await expect(page.getByText('Keine. Das Projekt lief ohne auffällige Muster.')).toBeVisible();
+    // Beobachtung (zu wenige Daten): nie „übernimmt Fat Man“, keine Knöpfe, Teamvorschlag sagt ehrlich warum
+    const beob = page.locator('.empf[data-id="modell-billiger-claude-opus"]');
+    await expect(beob.locator('.stufe')).toHaveText('Beobachtung, noch zu wenige Daten');
+    await expect(beob).not.toContainText('übernimmt Fat Man');
+    await expect(beob.getByRole('button')).toHaveCount(0);
+    await expect(page.locator('.team-vorschlag .begruendung')).toContainText('Nur 2 Lieferungen');
+    await expect(page.locator('.team-vorschlag .begruendung')).not.toContainText('Das Team passte');
     await page.goto('/#lernen/jub-trainer');
     await expect(page.getByText('gibt es nicht oder es ist geschützt')).toBeVisible();
   });

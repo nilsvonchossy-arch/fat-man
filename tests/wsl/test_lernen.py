@@ -227,8 +227,10 @@ class TestKennzahlen(Grund):
         self.assertAlmostEqual(s["punkte_je_auftrag"], 39 / 16, places=2)
         self.assertEqual(kz["konten"]["konto2"]["zeit_ueber_grenze_min"], 45.0)  # 72 % ab Minute 100 bis zum Ende 145
         self.assertAlmostEqual(kz["zeitraum"]["laufzeit_h"], 145 / 60, places=2)
+        # Verbrauch je Arbeitsstunde: worker-2 arbeitete 45 min, worker-1 100 min
+        self.assertEqual((kz["rollen"]["worker-2"]["arbeit_h"], kz["rollen"]["worker-1"]["arbeit_h"]), (0.75, 1.67))
         sonnet = next(m for m in kz["modelle"] if m["modell"] == "sonnet" and m["art"] == "worker")
-        self.assertAlmostEqual(sonnet["pro_stunde"], 13 / (145 / 60), places=1)
+        self.assertAlmostEqual(sonnet["pro_stunde"], 13 / 0.75, places=1)
         tm = next(m for m in kz["modelle"] if m["art"] == "taskmanager")
         self.assertIsNone(tm["pro_stunde"], "ohne eigenen Messwert keine Schätzung")
         # Regeln: Prüfung beim selben Anbieter bei den 3 Aufträgen von worker-2, T6 ohne Commit, 4 Aufträge an Konto 2 über 70 %
@@ -289,8 +291,9 @@ class TestEmpfehlungen(Grund):
         sv = self.wissen("startvorschlag.json")
         self.assertEqual((sv["id"], sv["status"], sv["rollen"]["worker"]), (a["id"], "aktiv", 1))
         kal = self.wissen("kalibrierung.json")["werte"]
-        self.assertAlmostEqual(kal["claude|sonnet"]["pro_stunde"], 13 / (145 / 60), places=1)
-        self.assertAlmostEqual(kal["codex|gpt-6.2-sol"]["pro_stunde"], 12 / (145 / 60), places=1)
+        self.assertAlmostEqual(kal["claude|sonnet"]["pro_stunde"], 13 / 0.75, places=1)
+        self.assertAlmostEqual(kal["codex|gpt-6.2-sol"]["pro_stunde"], 12 / (100 / 60), places=1)
+        self.assertAlmostEqual(kal["claude|opus"]["pro_stunde"], 14 / 0.45, places=1)  # T4-P und T5-P überlappen: 27 min „arbeitet“
         arten = [json.loads(z)["art"] for z in lies(os.path.join(self.zustand, "lernen", "protokoll.jsonl")).splitlines()]
         self.assertEqual(arten[:2], ["kalibriert", "startvorschlag"])
         # Bericht
@@ -317,9 +320,69 @@ class TestEmpfehlungen(Grund):
         p.auftrag("worker-2", "M2", 50, 10)
         a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
         e = next(x for x in a["empfehlungen"] if x["id"] == "worker-weniger")
-        self.assertEqual(e["sicherheit"], "beobachtung")
+        self.assertEqual((e["sicherheit"], e["stufe"]), ("beobachtung", 0), "Beobachtung nie als Stufe 1")
+        self.assertNotIn("übernimmt Fat Man", lies(a["dateien"]["md"]))
         self.assertFalse(a["teamvorschlag"]["veraendert"], "Beobachtungen ändern den Teamvorschlag nicht")
         self.assertIsNone(self.wissen("startvorschlag.json"))
+
+    def test_echtdaten_muster_ohne_auftraege_lernt_nichts(self):
+        """Wie die Probe am echten Projekt „test“ (29.11.): keine Aufträge, Rollen 4 h nur „wartet“ oder „fragt“,
+        2 Punkte Verbrauch. Daraus darf keine Kalibrierung, keine Stufe-1-Empfehlung und kein Startvorschlag entstehen."""
+        p = Projekt(self.tmp, "probe", {"orchestrator": ("orchestrator", "konto2", "opus"), "taskmanager": ("taskmanager", "konto2", "sonnet"),
+                                        "worker-1": ("developer", "konto2", "sonnet"), "worker-2": ("developer", "konto2", "haiku"),
+                                        "pruefer": ("reviewer", "konto2", "opus")})
+        for i in range(6):  # 5 Rollen x 6 Wechsel + 5 Startzustände = 35 Ereignisse über gut 4 h
+            for n, name in enumerate(p.team):
+                p.zustand(10 + i * 40 + n, name, "blocked" if (i + n) % 3 == 0 else "idle")
+        p.verbrauch("konto2", [(0, 20, "taskmanager"), (60, 21, "orchestrator"), (200, 22, "pruefer")])
+        a = fl.auswerten(p.steuer, anlass="projektende", zustand=self.zustand)
+        self.assertEqual((a["summe"]["geliefert"], a["summe"]["leerlauf_worker"]), (0, None))
+        self.assertEqual(a["konten"]["konto2"]["punkte"], 2.0)
+        ids = {e["id"]: e for e in a["empfehlungen"]}
+        self.assertNotIn("worker-weniger", ids, "Leerlauf ohne Aufträge sagt nichts über die Zahl der Worker")
+        self.assertFalse([e for e in a["empfehlungen"] if e["stufe"] == 1], "keine Stufe 1 ohne Daten")
+        self.assertEqual((ids["pruefer-anbieter"]["art"], ids["pruefer-anbieter"]["stufe"]), ("hinweis", 0))
+        # keine Kalibrierung aus Leerlauf
+        self.assertEqual(a["kalibrierung"]["genutzt"], {})
+        self.assertIn("weniger als 3 Lieferungen", a["kalibrierung"]["grund"])
+        self.assertIsNone(self.wissen("kalibrierung.json"))
+        self.assertIsNone(self.wissen("startvorschlag.json"))
+        self.assertIsNone(self.wissen("aenderungen.json"))
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.zustand, "lernen", "protokoll.jsonl")).splitlines()]             if os.path.exists(os.path.join(self.zustand, "lernen", "protokoll.jsonl")) else []
+        self.assertNotIn("kalibriert", arten)
+        # Teamvorschlag sagt ehrlich, warum er gleich bleibt
+        tv = a["teamvorschlag"]
+        self.assertFalse(tv["veraendert"])
+        text = " ".join(tv["begruendung"])
+        self.assertIn("Nur 0 Lieferungen", text)
+        self.assertIn("Kein zweiter Anbieter im Team", text)
+        self.assertNotIn("Das Team passte", text)
+        md = lies(a["dateien"]["md"])
+        self.assertNotIn("übernimmt Fat Man", md)
+        self.assertIn("Nicht kalibriert: weniger als 3 Lieferungen", md)
+        for falsch in ("– im ersten Anlauf", "– je Lieferung", "{'"):
+            self.assertNotIn(falsch, md)
+        self.assertIn("keine Zustellungen", md)
+        self.assertNotIn("im ersten Anlauf", fl.kurzfassung(a))
+
+    def test_unplausible_kalibrierung_wird_nicht_uebernommen(self):
+        p = Projekt(self.tmp, "sparsam", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "konto2", "opus")})
+        for i in range(3):
+            p.auftrag("worker-1", f"S{i}", i * 30, 30)
+        p.verbrauch("konto2", [(0, 40, "worker-1"), (85, 40.5, "worker-1")])  # 0,5 Punkte in 1,5 Arbeitsstunden: weit unter 9 %/h
+        a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
+        self.assertIn("claude|opus", a["kalibrierung"]["verworfen"])
+        self.assertIn("unplausibel", a["kalibrierung"]["verworfen"]["claude|opus"]["grund"])
+        self.assertIsNone(self.wissen("kalibrierung.json"), "nie automatisch auf fast 0 kalibrieren")
+        arten = [json.loads(z)["art"] for z in lies(os.path.join(self.zustand, "lernen", "protokoll.jsonl")).splitlines()]
+        self.assertIn("kalibrierung_verworfen", arten)
+        self.assertNotIn("kalibriert", arten)
+        self.assertIn("nicht übernommen: unplausibel", lies(a["dateien"]["md"]))
+
+    def test_startwerte_wie_im_leitstand(self):
+        faelle = json.loads(lies(os.path.join(WURZEL, "tests", "gemeinsam", "startwerte.json")))["faelle"]
+        for c in faelle:
+            self.assertEqual(fl.startwert(c["anbieter"], c["modell"]), c["wert"], c)
 
     def test_modell_staerker_bei_viel_nacharbeit(self):
         p = Projekt(self.tmp, "schwer", {"taskmanager": ("taskmanager", "konto2", "sonnet"), "worker-1": ("developer", "konto2", "haiku"),
@@ -361,7 +424,8 @@ class TestLernenUeberProjekte(Grund):
         # Kalibrierung über beide Projekte nach Rollenstunden gewichtet
         kal = self.wissen("kalibrierung.json")["werte"]["codex|gpt-6.2-sol"]
         self.assertEqual(kal["projekte"], 2)
-        self.assertAlmostEqual(kal["pro_stunde"], (12 + 12) / (145 / 60 + 2 * 66 / 60), places=1)
+        # rezepte: worker-1 arbeitete 56 min für 9 Punkte; der Prüfer (9 min) hat zu wenig Arbeitszeit für eine Messung
+        self.assertAlmostEqual(kal["pro_stunde"], (12 + 9) / (1.67 + 0.93), places=1)
         # Ein drittes Projekt ohne Startvorschlag misst die Startvorschlag-Änderungen nicht
         r3 = rezepte(os.path.join(self.tmp, "drei"), T0 + 2 * 86400)
         a3 = fl.auswerten(r3.steuer, zustand=self.zustand)
