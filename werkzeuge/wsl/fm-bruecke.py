@@ -19,6 +19,11 @@ Die Rollen erreichen den herdr-Socket nicht. Die Brücke führt nur diese fest e
    Stand aus (<steuer>/auswertung/). Auf Anfrage des Taskmanagers (bruecke/auswertung-anfrage.json, über
    fm-auftrag.py auswerten) ebenso. Alle 10 Minuten prüft sie Frühwarnungen (Leerlauf trotz offener Aufträge, dritte
    Nacharbeitsrunde, Auftrag an ein Konto über der Grenze) und meldet jede nur einmal.
+7. Weckruf (fm_weckruf.py): Steht das Team still, obwohl im Register Aufträge offen sind (niemand arbeitet, nichts in
+   Zustellung oder Warteschlange, keine Pause), weckt die Brücke den Taskmanager mit einer Meldung: sofort nach einem
+   Reset eines Kontos mit Rollen, sonst wenn ein Konto unter der geltenden Grenze liegt (frühestens nach 5 min, dann
+   höchstens alle 30 min, höchstens dreimal ohne Fortschritt). Bleibt es still oder hängt eine Rolle in einem Dialog
+   bzw. ist nicht erreichbar, erinnert sie Nils (herdr-Hinweis). Stand für den Leitstand: bruecke/weckruf.json.
 
 Die Brücke beantwortet nie einen Freigabe- oder Fragedialog einer Rolle. Ist eine Rolle `blocked`, sagt sie dem Taskmanager
 Bescheid und zeigt Nils einen Hinweis in herdr. Antworten gibt nur Nils, und zwar in seinem eigenen Fenster.
@@ -48,6 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fm_herdr as hd  # noqa: E402
 import fm_verbrauch as fv  # noqa: E402
 import fm_lernen as fl  # noqa: E402
+import fm_weckruf as fw  # noqa: E402
 
 TASK_MUSTER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$")
 NAME_MUSTER = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -60,6 +66,7 @@ HINWEIS_STALLED = ("Nils: Im herdr-Fenster der Rolle nachsehen, warum das Eingab
                    "Menü schließen). Danach den Auftrag erneut senden.")
 UNERREICHBAR_MERKEN_S = 15 * 60  # nach agent_prompt_stalled ohne erkennbaren Grund so lange "nicht erreichbar" zeigen
 LERNEN_TAKT_S = 10 * 60          # Frühwarnung (AP11) höchstens alle 10 Minuten prüfen
+WECKRUF_PRUEF_S = 30             # Stillstand höchstens alle 30 s prüfen (Weckruf-Regeln: fm_weckruf.py)
 ANLAESSE = ("projektende", "meilenstein", "abruf")
 
 
@@ -114,6 +121,11 @@ class Bruecke:
         self.verbrauch_sperre = threading.Lock()
         self.lernen_takt = LERNEN_TAKT_S
         self.lernen_zuletzt = 0.0
+        self.weckdienst = fw.Weckdienst()
+        self.weckruf_takt = WECKRUF_PRUEF_S
+        self.weckruf_zuletzt = 0.0
+        self.uhr = time.time             # in Tests ersetzbar
+        self._grenze = (0.0, None)       # (gelesen um, Grenze aus der CLAUDE.md)
         self.lade_team()
 
     # ---------- Grundlagen ----------
@@ -652,6 +664,47 @@ class Bruecke:
                 self.meldungen.appendleft(t[2:])
             self.ereignis("meldung_fehler", grund=str(e))
 
+    # ---------- 7. Weckruf für ein stillstehendes Team ----------
+    def geltende_grenze(self):
+        """Grenze aus der CLAUDE.md des Projekts (Projektregel, sonst Grundregel 16), alle 10 Minuten neu gelesen."""
+        gelesen, g = self._grenze
+        if g is None or self.uhr() - gelesen > 600:
+            pfad = os.path.join(os.path.dirname(self.steuer), str(self.team.get("projekt") or ""), "CLAUDE.md")
+            for m in self.mitglieder.values():
+                if m.get("rolle") in ("orchestrator", "reviewer") and m.get("ordner"):
+                    pfad = os.path.join(m["ordner"], "CLAUDE.md")
+                    break
+            g = fl.grenze_aus_regeln(fl.lies_text(pfad))
+            self._grenze = (self.uhr(), g)
+        return g
+
+    def weckruf(self):
+        """Weckt den Taskmanager, wenn das Team trotz offener Aufträge stillsteht; erinnert sonst Nils (Regeln: fm_weckruf.py)."""
+        t = self.uhr()
+        if t - self.weckruf_zuletzt < self.weckruf_takt:
+            return
+        self.weckruf_zuletzt = t
+        try:
+            mitglieder = {n: {"status": self.zustand.get(n), "konto": m.get("konto"), "rolle": m.get("rolle")}
+                          for n, m in self.mitglieder.items()}
+            lage = {k: fw.konto_lage(self.steuer, k, t) for k in sorted({m["konto"] for m in mitglieder.values() if m.get("konto")})}
+            g = self.geltende_grenze()
+            with self.sperre:
+                aktiv, schlange = dict(self.aktiv), sum(len(s) for s in self.schlangen.values())
+            zustand, aktionen = self.weckdienst.pruefe(
+                t, pausiert=self.pausiert(), mitglieder=mitglieder, aktiv=aktiv, schlange=schlange,
+                register=lies_json(os.path.join(self.steuer, "tasks.json")) or {}, lage=lage, grenze=g["fuenf"], regel=g["regel"])
+            for art, a, b in aktionen:
+                if art == "weckruf":
+                    self.meldungen.append(a)
+                    self.ereignis("weckruf", anlass=b, offen=zustand["offen"], nr=zustand["weckrufe"])
+                else:
+                    hd.hinweis(f"{self.team.get('projekt')}: {a}", b[:300], sitzung=self.sitzung)
+                    self.ereignis("erinnerung", grund=zustand.get("grund"), text=b)
+            schreibe_json(os.path.join(self.b, "weckruf.json"), {"zeit": jetzt(), "zeit_s": t, **zustand})
+        except Exception as e:  # noqa: BLE001 – der Weckruf hält die Brücke nie an
+            self.ereignis("weckruf_fehler", grund=f"{type(e).__name__}: {e}"[:300])
+
     def runde(self):
         self.lagebild()
         self.neue_anfragen()
@@ -659,6 +712,7 @@ class Bruecke:
         self.rueckgaben_einsammeln()
         self.commits()
         self.lernen()
+        self.weckruf()
         self.melden()
 
 

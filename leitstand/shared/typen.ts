@@ -39,6 +39,17 @@ export interface Sitzung {
   gesamt: number;
   team: Mitglied[];
   grenze?: Grenze;       // fehlt bei älteren Servern: dann gilt der Standard
+  stillstand?: Stillstand | null; // Weckruf der Brücke (bruecke/weckruf.json), nur solange das Team trotz offener Aufträge steht
+}
+
+/** Stillstand trotz offener Aufträge, wie ihn die Brücke sieht (fm_weckruf.py). Zeiten als ISO. */
+export interface Stillstand {
+  seit: string;
+  grund: string;         // z. B. „alle Konten mit Rollen über der Grenze 90 %“ oder „taskmanager zeigt einen Dialog“
+  naechster: string | null; // nächster Weckruf an den Taskmanager
+  weckrufe: number;      // Weckrufe in diesem Stillstand
+  erinnert: string | null; // wann Fat Man Nils erinnert hat
+  offen: number;         // offene Aufträge im Register
 }
 
 export interface Frage {
@@ -47,7 +58,7 @@ export interface Frage {
   von: string;           // Rollenname
   text: string;
   /** unerreichbar = keine Frage der Rolle, sondern Nils muss im Fenster der Rolle etwas tun. */
-  art?: 'unerreichbar';
+  art?: 'unerreichbar' | 'stillstand';
   /** Offene Entscheidungen aus <steuer>/entscheidungen-offen.md (Klartext des Taskmanagers), falls vorhanden. */
   entscheidungen?: string;
 }

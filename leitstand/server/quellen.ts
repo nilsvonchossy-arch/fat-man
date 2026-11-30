@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { brettAus, ereignisAus, geschuetzt, GRENZE_STANDARD, grenzeAusRegeln, istFertigStatus, KONTO_NAMEN, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
-import type { Brett, Ereignis, Frage, Grenze, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
+import type { Brett, Ereignis, Frage, Grenze, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung, Stillstand } from '../shared/typen.ts';
 import { type HerdrAgent, schnappschuss } from './herdr.ts';
 
 const run = promisify(execFile);
@@ -91,11 +91,28 @@ export function sitzungAus(u: Umgebung, projekt: string, agentVon: Map<string | 
   if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
   const pinfo = pauseInfo(steuer);
   const pausiert = pinfo.pausiert;
+  const still = stillstandAus(steuer, Date.now());
+  // Hat Fat Man Nils wegen des Stillstands erinnert, wartet die Sitzung auf ihn (auch der Tray meldet das)
+  if (still?.erinnert) fragen.push({ id: `${projekt}:stillstand`, projekt, von: 'taskmanager', art: 'stillstand',
+    text: `Das Team steht seit ${uhrzeit(still.seit)} still, ${still.offen} Aufträge sind offen. Grund: ${still.grund}. Sieh im Fenster des Taskmanagers in herdr nach.` });
   let zustand: Sitzung['zustand'] = 'laeuft';
   if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
-  else if (mitglieder.some((x) => x.zustand === 'fragt' || x.zustand === 'unerreichbar')) zustand = 'wartet';
+  else if (mitglieder.some((x) => x.zustand === 'fragt' || x.zustand === 'unerreichbar') || still?.erinnert) zustand = 'wartet';
   else if (pausiert) zustand = 'pausiert';
-  return { sitzung: { projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder, grenze: projektGrenze(u, projekt) }, fragen };
+  return { sitzung: { projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder, grenze: projektGrenze(u, projekt), stillstand: still }, fragen };
+}
+
+const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** Stillstand aus bruecke/weckruf.json (schreibt die Brücke alle 30 s). Älter als 10 min = Brücke läuft nicht: nichts zeigen. */
+export function stillstandAus(steuer: string, jetztMs: number): Stillstand | null {
+  const w = liesJson<{ zeit_s?: unknown; still?: unknown; seit?: unknown; grund?: unknown; naechster?: unknown; weckrufe?: unknown; erinnert?: unknown; offen?: unknown }>(path.join(steuer, 'bruecke', 'weckruf.json'));
+  const sek = (x: unknown) => (typeof x === 'number' && isFinite(x) && x > 0 ? new Date(x * 1000).toISOString() : null);
+  if (!w || w.still !== true || typeof w.zeit_s !== 'number' || jetztMs / 1000 - w.zeit_s > 600) return null;
+  const seit = sek(w.seit);
+  if (!seit) return null;
+  return { seit, grund: klartext(w.grund, 200) || 'unbekannt', naechster: sek(w.naechster), weckrufe: typeof w.weckrufe === 'number' ? w.weckrufe : 0,
+    erinnert: sek(w.erinnert), offen: typeof w.offen === 'number' ? w.offen : 0 };
 }
 
 export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzungen: Sitzung[]; fragen: Frage[] }> {

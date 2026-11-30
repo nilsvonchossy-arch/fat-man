@@ -423,6 +423,10 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 24px; heigh
 .lage .was-hinweis { display: flex; gap: 6px; align-items: flex-start; margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
 .lage .was-hinweis .i { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--stop); }
 .grenze-projekt { margin: 8px 12px 4px; font-size: 12.5px; color: var(--text-2); }
+/* Stillstand trotz offener Aufträge (Weckruf der Brücke) */
+.still-kurz { font-size: 12px; color: var(--wait-ink); }
+.stillstand { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px 4px; padding: 8px 12px; border-radius: 10px; background: var(--wait-soft); color: var(--text); font-size: 13px; line-height: 1.45; }
+.stillstand .i { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--wait-ink); }
 .grenze-projekt .term { color: var(--text-2); }
 .dot.aus { background: var(--stop); }
 .state.stop { color: var(--stop); }
