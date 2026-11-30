@@ -674,7 +674,8 @@ class Bruecke:
                 if m.get("rolle") in ("orchestrator", "reviewer") and m.get("ordner"):
                     pfad = os.path.join(m["ordner"], "CLAUDE.md")
                     break
-            g = fl.grenze_aus_regeln(fl.lies_text(pfad))
+            text = fl.lies_text(pfad)
+            g = dict(fl.grenze_aus_regeln(text), unbekannt_frei=fw.unbekannt_frei(text))
             self._grenze = (self.uhr(), g)
         return g
 
@@ -693,7 +694,8 @@ class Bruecke:
                 aktiv, schlange = dict(self.aktiv), sum(len(s) for s in self.schlangen.values())
             zustand, aktionen = self.weckdienst.pruefe(
                 t, pausiert=self.pausiert(), mitglieder=mitglieder, aktiv=aktiv, schlange=schlange,
-                register=lies_json(os.path.join(self.steuer, "tasks.json")) or {}, lage=lage, grenze=g["fuenf"], regel=g["regel"])
+                register=lies_json(os.path.join(self.steuer, "tasks.json")) or {}, lage=lage, grenze=g["fuenf"], regel=g["regel"],
+                grenze_woche=g.get("stufe2_woche"), unbekannt_frei=g.get("unbekannt_frei", False))
             for art, a, b in aktionen:
                 if art == "weckruf":
                     self.meldungen.append(a)

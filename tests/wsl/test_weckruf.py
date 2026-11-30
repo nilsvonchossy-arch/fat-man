@@ -157,14 +157,49 @@ class TestRegeln(unittest.TestCase):
         self.pruefe(w, T0, mitglieder=k)
         self.assertNotIn("erinnerung", [x[0] for x in self.pruefe(w, T0 + 15 * MIN, mitglieder=k)[1]])
 
+    def test_wochengrenze_sperrt_wie_das_fuenf_stunden_fenster(self):
+        w = fw.Weckdienst()
+        woche_voll = lage(konto2=(20.0, T0 + 3600), codex=(None, None))
+        woche_voll["konto2"]["woche"] = 91.0
+        self.pruefe(w, T0, lage=woche_voll, grenze_woche=90.0)
+        z, a = self.pruefe(w, T0 + 10 * MIN, lage=woche_voll, grenze_woche=90.0)
+        self.assertEqual(a, [], "Woche über der Grenze: kein Weckruf")
+        woche_voll["konto2"]["woche"] = 40.0
+        _, a = self.pruefe(w, T0 + 11 * MIN, lage=woche_voll, grenze_woche=90.0)
+        self.assertIn("(Woche 40 %)", a[0][1])
+
+    def test_projektregel_unbekannter_verbrauch_zaehlt_nicht_als_ueber(self):
+        p001 = ("- **P-001 Kontingentschwelle 90 %:** Neue Aufträge dürfen an Rollen eines Kontos gehen, bis dieses Konto im "
+                "5-Stunden-Fenster oder im Wochenfenster 90 % erreicht. Unbekannter Verbrauch auf codex und agy zählt nicht als über der Schwelle.")
+        self.assertTrue(fw.unbekannt_frei(p001))
+        self.assertFalse(fw.unbekannt_frei("Unbekannter Verbrauch zählt als „über der Schwelle“, bis ein Messwert vorliegt."))  # Regel 16
+        w = fw.Weckdienst()
+        voll = lage(konto2=(95.0, T0 + 3 * 3600), codex=(None, None))
+        self.pruefe(w, T0, lage=voll, unbekannt_frei=True)
+        _, a = self.pruefe(w, T0 + 5 * MIN, lage=voll, unbekannt_frei=True)
+        self.assertEqual([x[0] for x in a], ["weckruf"], "codex ohne Messwert ist laut Projektregel frei")
+        self.assertIn("Codex hat keinen Messwert, das zählt laut P-001 nicht als über der Grenze", a[0][2])
+
+    def test_erinnerungen_mit_wachsendem_abstand(self):
+        w = fw.Weckdienst()
+        tm = team(taskmanager="blocked")
+        zeiten = []
+        for minute in range(0, 20 * 60, 5):
+            _, a = self.pruefe(w, T0 + minute * MIN, mitglieder=tm)
+            if any(x[0] == "erinnerung" for x in a):
+                zeiten.append(minute)
+        self.assertEqual(zeiten, [15, 135, 375, 855], "nach 15 min, dann +2 h, +4 h, +8 h")
+
     def test_kontolage_aus_aktuell_json(self):
         import tempfile
         d = tempfile.mkdtemp(prefix="fmw-")
         os.makedirs(os.path.join(d, "verbrauch", "konto2"))
-        schreib(os.path.join(d, "verbrauch", "konto2", "aktuell.json"), json.dumps({"fuenf_stunden_prozent": 92, "fuenf_stunden_reset": T0 + 60}))
-        self.assertEqual(fw.konto_lage(d, "konto2", T0), {"prozent": 92.0, "reset": T0 + 60.0, "abgelaufen": False})
-        self.assertEqual(fw.konto_lage(d, "konto2", T0 + 61), {"prozent": 0.0, "reset": T0 + 60.0, "abgelaufen": True})
-        self.assertEqual(fw.konto_lage(d, "codex", T0), {"prozent": None, "reset": None, "abgelaufen": False})
+        schreib(os.path.join(d, "verbrauch", "konto2", "aktuell.json"),
+                json.dumps({"fuenf_stunden_prozent": 92, "fuenf_stunden_reset": T0 + 60, "woche_prozent": 30, "woche_reset": T0 + 7200}))
+        self.assertEqual(fw.konto_lage(d, "konto2", T0), {"prozent": 92.0, "reset": T0 + 60.0, "abgelaufen": False, "woche": 30.0})
+        self.assertEqual(fw.konto_lage(d, "konto2", T0 + 61), {"prozent": 0.0, "reset": T0 + 60.0, "abgelaufen": True, "woche": 30.0})
+        self.assertIsNone(fw.konto_lage(d, "konto2", T0 + 7201)["woche"], "neue Woche: Wert unbekannt")
+        self.assertEqual(fw.konto_lage(d, "codex", T0), {"prozent": None, "reset": None, "abgelaufen": False, "woche": None})
 
 
 class TestBrueckeWeckt(Grund):

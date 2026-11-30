@@ -19,7 +19,10 @@ Regeln (alle Zeiten in Sekunden, `jetzt` wird übergeben, damit sich alles ohne 
   - Stillstand mit Hindernis (Taskmanager nicht bereit, eine Rolle in einem Dialog, nicht erreichbar oder ohne
     Kontingent) seit HINDERNIS_S, oder
   - Stillstand seit ERINNERUNG_S ohne möglichen Weckruf und ohne bekannten Reset.
-  Wiederholung frühestens nach WIEDERHOLUNG_S.
+  Wiederholung mit wachsendem Abstand: 2 h, 4 h, dann höchstens alle 8 h.
+- „Über der Grenze“ heißt: 5-h-Fenster ab der geltenden Grenze oder Woche ab der Wochengrenze (Stufe 2 bzw.
+  Projektregel). Unbekannter Verbrauch zählt als darüber (Regel 16), außer die Projektregel sagt ausdrücklich etwas
+  anderes (Hackathon P-001: „Unbekannter Verbrauch auf codex und agy zählt nicht als über der Schwelle“).
 """
 import json
 import os
@@ -33,6 +36,7 @@ RESET_ABSTAND_S = 5 * 60
 ERINNERUNG_S = 60 * 60
 HINDERNIS_S = 15 * 60
 WIEDERHOLUNG_S = 2 * 60 * 60
+MAX_WIEDERHOLUNG_S = 8 * 60 * 60
 
 # Registerstatus sind Freitext („PASS – abgenommen (0c08a6e)“, „erledigt: AP-06-N1 PASS …“)
 FERTIG = re.compile(r"^\s*(?:done|fertig|erledigt|pass(?:ed)?|abgenommen|abgeschlossen|integriert|merged)\b|\babgenommen\b", re.I)
@@ -79,14 +83,25 @@ def offene_auftraege(register):
 
 
 def konto_lage(steuer, konto, jetzt):
-    """Stand eines Kontos aus verbrauch/<konto>/aktuell.json. Ein abgelaufenes Fenster gilt als neu (0 %)."""
+    """Stand eines Kontos aus verbrauch/<konto>/aktuell.json. Ein abgelaufenes Fenster gilt als neu (0 %).
+    Rollen melden nur, solange sie arbeiten; nach einem Reset steht dort darum oft noch der alte Wert."""
     s = lies_json(os.path.join(steuer, "verbrauch", konto, "aktuell.json")) or {}
-    p, r = s.get("fuenf_stunden_prozent"), s.get("fuenf_stunden_reset")
-    p = float(p) if isinstance(p, (int, float)) else None
-    r = float(r) if isinstance(r, (int, float)) else None
+    zahl = lambda x: float(x) if isinstance(x, (int, float)) else None  # noqa: E731
+    p, r, w, wr = (zahl(s.get(k)) for k in ("fuenf_stunden_prozent", "fuenf_stunden_reset", "woche_prozent", "woche_reset"))
+    if wr is not None and wr <= jetzt:
+        w = None  # neue Woche, Wert unbekannt
     if r is not None and r <= jetzt:
-        return {"prozent": 0.0, "reset": r, "abgelaufen": True}
-    return {"prozent": p, "reset": r, "abgelaufen": False}
+        return {"prozent": 0.0, "reset": r, "abgelaufen": True, "woche": w}
+    return {"prozent": p, "reset": r, "abgelaufen": False, "woche": w}
+
+
+# Projektregel wie P-001 im Hackathon: „Unbekannter Verbrauch auf codex und agy zählt nicht als über der Schwelle.“
+UNBEKANNT_FREI = re.compile(r"unbekannte[rn]?\s+verbrauch[^.\n]{0,80}?z(?:ä|ae)hlt\s+nicht\s+als\s+(?:über|ueber)", re.I)
+
+
+def unbekannt_frei(regeltext):
+    """True, wenn die Projektregeln unbekannten Verbrauch ausdrücklich nicht als „über der Schwelle“ zählen."""
+    return bool(UNBEKANNT_FREI.search(str(regeltext or "")))
 
 
 class Weckdienst:
@@ -102,10 +117,14 @@ class Weckdienst:
         self.erster = None
         self.letzter = None
         self.erinnert = None
+        self.erinnerungen = 0
         self.resets_gemeldet = set()
 
-    def pruefe(self, jetzt, *, pausiert, mitglieder, aktiv, schlange, register, lage, grenze, regel="Grundregel 16"):
-        """mitglieder: {name: {"status", "konto", "rolle"}}; lage: {konto: konto_lage(...)}; grenze: Prozent im 5-h-Fenster.
+    def pruefe(self, jetzt, *, pausiert, mitglieder, aktiv, schlange, register, lage, grenze, regel="Grundregel 16",
+               grenze_woche=None, unbekannt_frei=False):
+        """mitglieder: {name: {"status", "konto", "rolle"}}; lage: {konto: konto_lage(...)}; grenze: Prozent im 5-h-Fenster,
+        grenze_woche: ab hier ist das Konto auch über die Woche gesperrt (Stufe 2 bzw. Projektregel); unbekannt_frei:
+        unbekannter Verbrauch zählt nicht als über der Grenze (nur, wenn die Projektregel das sagt; sonst Regel 16).
         Gibt (zustand, aktionen) zurück. aktionen: [("weckruf", text, anlass)] bzw. [("erinnerung", titel, text)]."""
         offen = offene_auftraege(register)
         arbeitet = [n for n, m in mitglieder.items() if m.get("status") == "working"]
@@ -142,8 +161,10 @@ class Weckdienst:
                 and jetzt_l.get("prozent") is not None and jetzt_l["prozent"] < grenze)
             if neu_fenster and (k, r0) not in self.resets_gemeldet:
                 zurueckgesetzt.append((k, r0))
-            p = jetzt_l.get("prozent")
-            (unter if p is not None and p < grenze else ueber).append(k)
+            p, w = jetzt_l.get("prozent"), jetzt_l.get("woche")
+            woche_frei = grenze_woche is None or w is None or w < grenze_woche
+            frei = (p < grenze) if p is not None else unbekannt_frei
+            (unter if frei and woche_frei else ueber).append(k)
 
         anlass, naechster = None, None
         weckruf_moeglich = tm_bereit and self.weckrufe < MAX_WECKRUFE
@@ -155,8 +176,11 @@ class Weckdienst:
         elif weckruf_moeglich and unter:
             naechster = max(self.seit + RUHE_S, (self.letzter + TAKT_S) if self.letzter else 0)
             if naechster <= jetzt:
-                p = lage[unter[0]]["prozent"]
-                anlass = (f"{KONTO_NAMEN.get(unter[0], unter[0])} liegt bei {p:.0f} %, unter der Grenze {grenze:.0f} % ({regel})"
+                k = sorted(unter, key=lambda x: (lage[x].get("prozent") is None, lage[x].get("prozent") or 0))[0]
+                p = lage[k].get("prozent")
+                wie = (f"liegt bei {p:.0f} %, unter der Grenze {grenze:.0f} % ({regel})" if p is not None
+                       else f"hat keinen Messwert, das zählt laut {regel} nicht als über der Grenze")
+                anlass = (f"{KONTO_NAMEN.get(k, k)} {wie}"
                           + (f", Wiederholung nach {dauer_text(jetzt - self.letzter)}" if self.letzter else ""))
         elif tm_bereit:
             kuenftig = [lage[k]["reset"] for k in ueber if (lage.get(k) or {}).get("reset") and lage[k]["reset"] > jetzt]
@@ -183,8 +207,11 @@ class Weckdienst:
             grund_erinnerung = f"auch {self.weckrufe} Weckruf{'e' if self.weckrufe != 1 else ''} brachte{'n' if self.weckrufe != 1 else ''} keinen Fortschritt"
         elif not self.erster and naechster is None and jetzt - self.seit >= ERINNERUNG_S:
             grund_erinnerung = "kein Konto liegt sicher unter der Grenze und kein Reset ist bekannt"
-        if grund_erinnerung and (self.erinnert is None or jetzt - self.erinnert >= WIEDERHOLUNG_S):
+        # Wiederholung mit wachsendem Abstand (2 h, 4 h, 8 h), damit nachts kein Dauerfeuer entsteht
+        abstand = min(WIEDERHOLUNG_S * 2 ** max(0, self.erinnerungen - 1), MAX_WIEDERHOLUNG_S)
+        if grund_erinnerung and (self.erinnert is None or jetzt - self.erinnert >= abstand):
             self.erinnert = jetzt
+            self.erinnerungen += 1
             aktionen.append(("erinnerung", "Team steht still",
                              f"Seit {uhr(self.seit)} ({dauer_text(jetzt - self.seit)}) arbeitet niemand, {len(offen)} Aufträge sind offen: "
                              f"{grund_erinnerung}. Bitte im Leitstand oder im Fenster des Taskmanagers nachsehen."))
@@ -198,8 +225,8 @@ class Weckdienst:
     def lage_text(konten, lage, grenze, regel):
         teile = []
         for k in konten:
-            p = (lage.get(k) or {}).get("prozent")
-            teile.append(f"{k} {'unbekannt' if p is None else f'{p:.0f} %'}")
+            p, w = (lage.get(k) or {}).get("prozent"), (lage.get(k) or {}).get("woche")
+            teile.append(f"{k} {'unbekannt' if p is None else f'{p:.0f} %'}{'' if w is None else f' (Woche {w:.0f} %)'}")
         return f"{', '.join(teile) or 'keine Messwerte'} (Grenze {grenze:.0f} %, {regel})"
 
     @staticmethod
