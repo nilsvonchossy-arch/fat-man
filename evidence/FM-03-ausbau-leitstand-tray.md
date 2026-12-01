@@ -133,5 +133,7 @@ Tests: Leitstand 45 Unit + 37 Browser (5 neue: Suche Brett, Suche/Projektwahl Pr
 
 ## 5. Offen
 
-1. Tray 1.1 veröffentlichen (das installierte Tray fragt danach seine Rechte neu ab) und den Leitstand neu starten, damit der neue Server läuft.
+1. ~~Tray 1.1 veröffentlichen und den Leitstand neu starten.~~ Erledigt 2026-12-01: Das veröffentlichte Tray ist inhaltlich gleich `tray/index.html` (Stand 9b027e1, verglichen bis auf Leerzeilen). Der Leitstand lief seit 29.11. mit altem Server ohne `X-Fat-Man-Stand`. Neu gestartet, er meldet jetzt Stand 5 und liefert den frischen Bau aus.
+   Dabei gefunden: `werkzeuge/leitstand.cmd` baute die Oberfläche nur, wenn `dist/` fehlte, und lieferte nach einem Update deshalb die alte Oberfläche aus. Jetzt wird auch neu gebaut, wenn `web/`, `shared/` oder `vite.config.ts` neuer sind als der letzte Bau (geprüft mit frischem und künstlich altem Bau).
+   Der Startbefehl des Trays (F8, fester Befehl) hat dieselbe Lücke. Ihn zu ändern braucht Nils' Freigabe, weil F8 genau diesen Befehl festlegt. Bis dahin nach einem Update über `leitstand.cmd` starten.
 2. Optional: Tastenkürzel im Leitstand (Heuristik 7), Hilfe durchsuchbar (Heuristik 10), Detektor von impeccable nach Freigabe.
