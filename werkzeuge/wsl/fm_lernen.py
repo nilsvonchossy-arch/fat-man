@@ -39,6 +39,7 @@ KONTO_NAMEN = {"konto1": "Claude Konto 1", "konto2": "Claude Konto 2", "codex": 
 ZUSTAND_KAT = {"working": "arbeitet", "idle": "wartet", "done": "wartet", "blocked": "fragt",
                "nicht-erreichbar": "unerreichbar", "kontingent": "kontingent", "kein-agent": "aus"}
 MIN_AUFTRAEGE = 3          # darunter nur „Beobachtung“
+KONTO_MIN_PUNKTE = 5.0     # so viele gemessene Punkte braucht ein Konto, bevor Fat Man Last dorthin verlegt
 LEERLAUF_HOCH = 0.40       # Worker warten mehr als 40 % der aktiven Zeit
 LEERLAUF_NIEDRIG = 0.20
 NACHARBEIT_HOCH = 0.34     # mehr als jeder dritte Auftrag braucht Nacharbeit
@@ -844,6 +845,40 @@ def rollen_zahl(kz):
     return {a: sum(1 for r in kz["rollen"].values() if r["art"] == a) for a in ROLLEN_ARTEN}
 
 
+_MODELL_FAMILIE = {"claude": re.compile(r"claude|opus|sonnet|haiku", re.I), "codex": re.compile(r"gpt|codex|luna|\bo\d", re.I),
+                   "gemini": re.compile(r"gemini|flash", re.I)}
+
+
+def modell_passt(anbieter, modell):
+    return not modell or modell == "standard" or (anbieter in _MODELL_FAMILIE and bool(_MODELL_FAMILIE[anbieter].search(str(modell))))
+
+
+def vorschlag_fehler(tv):
+    """Widerspruchsprüfung eines Teamvorschlags vor dem Speichern (wie pruefePlan im Leitstand plus Regel 19):
+    gültige Rollenzahlen, jede Rolle besetzt, Modell passt zum Anbieter des Kontos, Prüfer nicht beim Anbieter der
+    Mehrheit der Worker, wenn das Team mehr als einen Anbieter hat."""
+    f, rz, zu = [], tv.get("rollen") or {}, tv.get("zuordnung") or {}
+    if rz.get("taskmanager") != 1:
+        f.append("kein Taskmanager")
+    if not 1 <= (rz.get("worker") or 0) <= 4:
+        f.append("Zahl der Worker außerhalb 1 bis 4")
+    soll = [a for a in ("orchestrator", "taskmanager") if rz.get(a)] + [f"worker-{i}" for i in range(1, (rz.get("worker") or 0) + 1)] \
+        + [a for a in ("pruefer", "tester") if rz.get(a)]
+    for k in soll:
+        z = zu.get(k)
+        if not z or not z.get("konto"):
+            f.append(f"{k} ohne Konto")
+        elif not modell_passt(anbieter_von(z["konto"], z.get("modell")), z.get("modell")):
+            f.append(f"{k}: Modell {z.get('modell')} gibt es bei {KONTO_NAMEN.get(z['konto'], z['konto'])} nicht")
+    w = [anbieter_von(zu[k]["konto"], zu[k].get("modell")) for k in soll if k.startswith("worker-") and zu.get(k)]
+    if rz.get("pruefer") and zu.get("pruefer") and w:
+        pa = anbieter_von(zu["pruefer"]["konto"], zu["pruefer"].get("modell"))
+        im_team = {anbieter_von(z["konto"], z.get("modell")) for z in zu.values() if z and z.get("konto")}
+        if len(im_team) > 1 and sum(1 for x in w if x == pa) * 2 > len(w):
+            f.append("Prüfer beim selben Anbieter wie die Mehrheit der Worker (Regel 19)")
+    return f
+
+
 def _worker_neu_nummerieren(zuordnung):
     """Worker-Schlüssel lückenlos halten (worker-1, worker-3 -> worker-1, worker-2), wie die Instanzen im Leitstand."""
     alt = sorted((k for k in zuordnung if k.startswith("worker-")), key=lambda k: int(k.split("-")[1]) if k.split("-")[1].isdigit() else 99)
@@ -934,9 +969,68 @@ def empfehlungen(kz, ohne=()):
             vorschlag["zuordnung"][f"worker-{n}"] = {"konto": frei_konto, "modell": modell}
             vorschlag["begruendung"].append(text)
 
+    # Prüfer beim anderen Anbieter (Regel 19). Zuerst, damit „Last verlegen“ den Anbieter des Prüfers kennt.
+    pruefer = [r for r in rollen.values() if r["art"] == "pruefer"]
+    pruefer_anbieter_neu = pruefer[0]["anbieter"] if pruefer else None
+    if pruefer and worker:
+        p = pruefer[0]
+        worker_anbieter = {r["anbieter"] for r in worker}
+        # maßgeblich ist die vorgeschlagene Besetzung: Fällt z. B. der Worker beim Anbieter des Prüfers weg, ist Regel 19 schon erfüllt
+        vorgeschlagen = [anbieter_von(z["konto"], z.get("modell")) for k, z in vorschlag["zuordnung"].items() if k.startswith("worker-")]
+        geteilt = sum(1 for x in vorgeschlagen if x == p["anbieter"]) * 2 > len(vorgeschlagen)
+        if (kz["regeln"]["r19_gleicher_anbieter"] or worker_anbieter == {p["anbieter"]}) and not geteilt:
+            neu("pruefer-anbieter", "hinweis", 0, "Prüfer beim anderen Anbieter: durch die neue Besetzung gelöst",
+                f"Der Prüfer ({p['anbieter']}) prüfte Lieferungen beim selben Anbieter. Mit der vorgeschlagenen Besetzung arbeitet die "
+                "Mehrheit der Worker bei einem anderen Anbieter, die Prüfung ist unabhängig (Regel 19).",
+                {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]})
+        elif kz["regeln"]["r19_gleicher_anbieter"] or worker_anbieter == {p["anbieter"]}:
+            anders = next((r for r in rollen.values() if r["anbieter"] != p["anbieter"] and r["anbieter"] != "gemini"), None) \
+                or next((r for r in rollen.values() if r["anbieter"] != p["anbieter"]), None)
+            text = f"Der Prüfer arbeitete beim selben Anbieter wie {'die Worker' if len(worker) > 1 else 'der Worker'} ({p['anbieter']}). "
+            if anders and not anders.get("gestoert"):
+                text += f"Nächstes Mal den Prüfer auf {KONTO_NAMEN.get(anders['konto'], anders['konto'])} legen (Regel 19)."
+                neu("pruefer-anbieter", "start", 1, "Prüfer beim anderen Anbieter", text,
+                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]}, True, {"kennzahl": "r19_gleicher_anbieter", "richtung": "sinken"})
+                if anwenden("pruefer-anbieter"):
+                    vorschlag["zuordnung"]["pruefer"] = {"konto": anders["konto"], "modell": None if anders["modell"] == "standard" else anders["modell"]}
+                    pruefer_anbieter_neu = anders["anbieter"]
+                    vorschlag["begruendung"].append(text)
+            elif anders:
+                # Der zweite Anbieter war gestört: nicht automatisch dorthin umstellen (Live-Befund 01.12.)
+                name_a = KONTO_NAMEN.get(anders["konto"], anders["konto"])
+                text += (f"{name_a} wäre der zweite Anbieter, war in diesem Projekt aber gestört ({anders['gestoert'][0]}). "
+                         f"Erst die Ursache beheben, dann den Prüfer auf {name_a} legen (Regel 19).")
+                neu("pruefer-anbieter", "hinweis", 0, "Prüfer beim anderen Anbieter: erst die Störung beheben", text,
+                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"], "gestoert": anders["gestoert"]})
+                vorschlag["begruendung"].append(f"Der Prüfer bleibt vorerst: {name_a} war gestört. Erst die Ursache beheben (Regel 19).")
+            else:
+                # Im Team gibt es keinen zweiten Anbieter: Fat Man kann die Besetzung nicht selbst umstellen, nur ehrlich sagen, was fehlt
+                text += ("Im Team arbeitet kein zweiter Anbieter. Für eine unabhängige Prüfung beim nächsten Start einen zweiten "
+                         "Anbieter einplanen, z. B. Codex, sobald er angemeldet ist (Regel 19).")
+                neu("pruefer-anbieter", "hinweis", 0, "Prüfer beim anderen Anbieter: kein zweiter Anbieter im Team", text,
+                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"], "anbieter_im_team": sorted({r["anbieter"] for r in rollen.values()})})
+                vorschlag["begruendung"].append("Kein zweiter Anbieter im Team: Der Prüfer bleibt beim selben Anbieter wie die Worker. "
+                                                "Plane für eine unabhängige Prüfung einen zweiten Anbieter ein (Regel 19).")
+
     # Konto-Last: Grenze erreicht oder erschöpft, während ein anderes Konto Luft hatte
-    if voll and frei_im_team:
-        ziel_konto = min(frei_im_team, key=lambda k: kz["konten"][k]["punkte"])
+    def belastbar(k):
+        """Ein Konto trägt zusätzliche Last nur mit echten Messwerten und ohne gestörte Rolle (Live-Befund 01.12.)."""
+        v = kz["konten"].get(k) or {}
+        return bool(v.get("gemessen")) and (v.get("punkte") or 0) >= KONTO_MIN_PUNKTE and not any(r.get("gestoert") for r in rollen.values() if r["konto"] == k)
+    ziele = [k for k in frei_im_team if belastbar(k) and ANBIETER.get(k, k) != pruefer_anbieter_neu] if voll else []
+    if voll and frei_im_team and not ziele:
+        gruende = []
+        for k in frei_im_team:
+            v = kz["konten"].get(k) or {}
+            g = "gestört" if any(r.get("gestoert") for r in rollen.values() if r["konto"] == k) else \
+                f"nur {zahl(v.get('punkte'))} Punkte gemessen" if (v.get("punkte") or 0) < KONTO_MIN_PUNKTE else "Anbieter des Prüfers (Regel 19)"
+            gruende.append(f"{KONTO_NAMEN.get(k, k)}: {g}")
+        neu("konto-last", "hinweis", 0, "Last früher umverteilen",
+            f"{', '.join(KONTO_NAMEN.get(k, k) for k in voll)} war an der Grenze oder erschöpft. Kein anderes Konto kann die Last belastbar übernehmen "
+            f"({'; '.join(gruende)}). Neue Aufträge früher verteilen und die Grenze beachten (Regel 16).",
+            {k: kz["konten"][k] for k in voll + frei_im_team})
+    if voll and ziele:
+        ziel_konto = min(ziele, key=lambda k: kz["konten"][k]["punkte"])
         kandidat_key = next((k for k in sorted((k for k in vorschlag["zuordnung"] if k.startswith("worker-")), reverse=True)
                              if vorschlag["zuordnung"][k]["konto"] in voll), None)
         text = (f"{', '.join(KONTO_NAMEN.get(k, k) for k in voll)} war an der Grenze oder erschöpft, "
@@ -967,8 +1061,9 @@ def empfehlungen(kz, ohne=()):
                 {"tasks": m["tasks"], "nacharbeit_quote": m["nacharbeit_quote"]}, sicher_m, {"kennzahl": "nacharbeit_quote", "richtung": "sinken"})
             if anwenden(eid, sicher_m):
                 for k in keys:
-                    if ziel and k in vorschlag["zuordnung"]:
-                        vorschlag["zuordnung"][k]["modell"] = ziel
+                    z = vorschlag["zuordnung"].get(k)
+                    if ziel and z and anbieter_von(z["konto"], z.get("modell")) == m["anbieter"]:
+                        z["modell"] = ziel
                 vorschlag["begruendung"].append(text)
         elif m["nacharbeit_quote"] is not None and m["nacharbeit_quote"] == 0 and st == "stark" and m["anbieter"] == "claude":
             eid = f"modell-billiger-{m['anbieter']}-{m['modell']}"
@@ -978,36 +1073,10 @@ def empfehlungen(kz, ohne=()):
                 {"tasks": m["tasks"], "nacharbeit_quote": 0}, sicher_m, {"kennzahl": "punkte_je_auftrag", "richtung": "sinken"})
             if anwenden(eid, sicher_m):
                 for k in keys:
-                    if k in vorschlag["zuordnung"]:
-                        vorschlag["zuordnung"][k]["modell"] = "sonnet"
+                    z = vorschlag["zuordnung"].get(k)
+                    if z and anbieter_von(z["konto"], z.get("modell")) == m["anbieter"]:
+                        z["modell"] = "sonnet"
                 vorschlag["begruendung"].append(text)
-
-    # Prüfer beim anderen Anbieter (Regel 19)
-    pruefer = [r for r in rollen.values() if r["art"] == "pruefer"]
-    if pruefer and worker:
-        p = pruefer[0]
-        worker_anbieter = {r["anbieter"] for r in worker}
-        if kz["regeln"]["r19_gleicher_anbieter"] or worker_anbieter == {p["anbieter"]}:
-            anders = next((r for r in rollen.values() if r["anbieter"] != p["anbieter"] and r["anbieter"] != "gemini"), None) \
-                or next((r for r in rollen.values() if r["anbieter"] != p["anbieter"]), None)
-            text = f"Der Prüfer arbeitete beim selben Anbieter wie {'die Worker' if len(worker) > 1 else 'der Worker'} ({p['anbieter']}). "
-            if anders:
-                text += f"Nächstes Mal den Prüfer auf {KONTO_NAMEN.get(anders['konto'], anders['konto'])} legen (Regel 19)."
-                if anders.get("gestoert"):
-                    text += f" {KONTO_NAMEN.get(anders['konto'], anders['konto'])} war in diesem Projekt gestört ({anders['gestoert'][0]}): vorher die Ursache beheben."
-                neu("pruefer-anbieter", "start", 1, "Prüfer beim anderen Anbieter", text,
-                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]}, True, {"kennzahl": "r19_gleicher_anbieter", "richtung": "sinken"})
-                if anwenden("pruefer-anbieter"):
-                    vorschlag["zuordnung"]["pruefer"] = {"konto": anders["konto"], "modell": None if anders["modell"] == "standard" else anders["modell"]}
-                    vorschlag["begruendung"].append(text)
-            else:
-                # Im Team gibt es keinen zweiten Anbieter: Fat Man kann die Besetzung nicht selbst umstellen, nur ehrlich sagen, was fehlt
-                text += ("Im Team arbeitet kein zweiter Anbieter. Für eine unabhängige Prüfung beim nächsten Start einen zweiten "
-                         "Anbieter einplanen, z. B. Codex, sobald er angemeldet ist (Regel 19).")
-                neu("pruefer-anbieter", "hinweis", 0, "Prüfer beim anderen Anbieter: kein zweiter Anbieter im Team", text,
-                    {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"], "anbieter_im_team": sorted({r["anbieter"] for r in rollen.values()})})
-                vorschlag["begruendung"].append("Kein zweiter Anbieter im Team: Der Prüfer bleibt beim selben Anbieter wie die Worker. "
-                                                "Plane für eine unabhängige Prüfung einen zweiten Anbieter ein (Regel 19).")
 
     # Tester ohne Arbeit
     tester = [r for r in rollen.values() if r["art"] == "tester"]
@@ -1062,6 +1131,9 @@ def empfehlungen(kz, ohne=()):
                                            "zu wenig, um die Besetzung zu beurteilen. Der Vorschlag bleibt beim bisherigen Team.")
     gleich = vorschlag["rollen"] == zahl_art and vorschlag["zuordnung"] == inst
     vorschlag["veraendert"] = not gleich
+    vorschlag["fehler"] = vorschlag_fehler(vorschlag) if not gleich else []
+    if vorschlag["fehler"]:
+        vorschlag["begruendung"].append("Nicht gespeichert, weil widersprüchlich: " + "; ".join(vorschlag["fehler"]) + ".")
     if gleich and not vorschlag["begruendung"]:
         vorschlag["begruendung"].append("Das Team passte: Für ein ähnliches Projekt dieselbe Besetzung.")
     return out, vorschlag
@@ -1461,7 +1533,7 @@ def auswerten(steuer, anlass="abruf", zustand=None, mit_git=True, jetzt=None):
                              "titel": f"Regelkandidat: {m['titel']}", "text": f"Tritt in {m['anzahl']} Projekten auf ({', '.join(m['projekte'])}). "
                              + (f"Bestehender Kandidat {m['kandidat']} bekommt einen Beleg." if m["kandidat"] else "Entwurf liegt bereit."),
                              "belege": {"projekte": m["projekte"]}, "entwurf": m["entwurf"], **({"kandidat": m["kandidat"]} if m["kandidat"] else {})})
-        if tv["veraendert"] and not d["lernen_start"].get("ohne_lernen"):
+        if tv["veraendert"] and not tv.get("fehler") and not d["lernen_start"].get("ohne_lernen"):
             sv = {"id": a["id"], "projekt": a["projekt"], "zeit": a["zeit"], "rollen": tv["rollen"], "zuordnung": tv["zuordnung"],
                   "begruendung": tv["begruendung"], "status": "aktiv"}
             schreibe_json(os.path.join(ordner, "startvorschlag.json"), sv)
@@ -1560,6 +1632,8 @@ def _auto_ersetzen(ordner, projekt):
 def _startvorschlag_neu(ordner, a, ohne, von="Fat Man"):
     """Teamvorschlag ohne die verworfenen Empfehlungen neu berechnen und als Startvorschlag ablegen."""
     _, tv = empfehlungen(a, ohne=ohne)
+    if tv.get("fehler"):  # nie einen widersprüchlichen Startvorschlag speichern
+        tv = dict(tv, veraendert=False)
     sv = {"id": a["id"], "projekt": a["projekt"], "zeit": iso(time.time()), "rollen": tv["rollen"], "zuordnung": tv["zuordnung"],
           "begruendung": tv["begruendung"], "status": "aktiv" if tv["veraendert"] else "unveraendert", "verworfen": sorted(ohne), "von": von}
     schreibe_json(os.path.join(ordner, "startvorschlag.json"), sv)

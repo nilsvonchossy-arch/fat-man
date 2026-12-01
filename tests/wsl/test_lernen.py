@@ -286,7 +286,10 @@ class TestEmpfehlungen(Grund):
         self.assertTrue(tv["veraendert"])
         self.assertEqual(tv["rollen"]["worker"], 1)
         self.assertNotIn("worker-2", tv["zuordnung"])
-        self.assertEqual(tv["zuordnung"]["pruefer"], {"konto": "codex", "modell": "gpt-6.2-sol"}, "Prüfer zum anderen Anbieter (Regel 19)")
+        # Regel 19 durch die Besetzung gelöst: der Claude-Worker fällt weg, der Claude-Prüfer prüft den Codex-Worker
+        self.assertEqual(tv["zuordnung"]["pruefer"], {"konto": "konto2", "modell": "opus"})
+        self.assertEqual((ids["pruefer-anbieter"]["art"], ids["pruefer-anbieter"]["stufe"]), ("hinweis", 0))
+        self.assertEqual(fl.vorschlag_fehler(tv), [])
         self.assertEqual(set(a["probleme"]), {"leerlauf_hoch", "fliessband_wartet", "kontingent_limit", "regel16_verletzt",
                                               "pruefer_gleicher_anbieter", "rueckgabe_ohne_commit"})
         # Stufe 1: Startvorschlag und Kalibrierung übernimmt Fat Man selbst, mit Protokoll
@@ -310,7 +313,7 @@ class TestEmpfehlungen(Grund):
         a1 = fl.auswerten(p.steuer, anlass="meilenstein", zustand=self.zustand, jetzt=T0 + 3 * 3600)
         a2 = fl.auswerten(p.steuer, anlass="projektende", zustand=self.zustand, jetzt=T0 + 4 * 3600)
         liste = self.wissen("aenderungen.json")["liste"]
-        self.assertEqual(sorted(c["empfehlung"] for c in liste), ["konto-last", "pruefer-anbieter", "worker-weniger"])
+        self.assertEqual(sorted(c["empfehlung"] for c in liste), ["konto-last", "worker-weniger"])
         self.assertTrue(all(c["id"].startswith(a2["id"]) for c in liste), "nur die neueste Auswertung zählt")
         self.assertNotEqual(a1["id"], a2["id"])
         self.assertEqual(self.wissen("startvorschlag.json")["id"], a2["id"])
@@ -403,7 +406,7 @@ class TestLernenUeberProjekte(Grund):
         k = kassenbuch(self.tmp)
         a1 = fl.auswerten(k.steuer, zustand=self.zustand)
         aenderungen = {c["empfehlung"]: c for c in self.wissen("aenderungen.json")["liste"]}
-        self.assertEqual(set(aenderungen), {"worker-weniger", "pruefer-anbieter", "konto-last"})
+        self.assertEqual(set(aenderungen), {"worker-weniger", "konto-last"})  # Prüfer-Wechsel durch die Besetzung gelöst
         self.assertAlmostEqual(aenderungen["worker-weniger"]["ziel"]["ausgangswert"], a1["summe"]["leerlauf_worker"], places=3)
         # Folgeprojekt, mit dem Startvorschlag gestartet
         r = rezepte(self.tmp, T0 + 86400)
@@ -411,10 +414,9 @@ class TestLernenUeberProjekte(Grund):
         a2 = fl.auswerten(r.steuer, zustand=self.zustand)
         w = {x["id"].split("/")[1]: x for x in a2["wirkung"]}
         self.assertEqual(w["worker-weniger"]["status"], "gewirkt")        # Leerlauf 0,46 -> 0,13
-        self.assertEqual(w["pruefer-anbieter"]["status"], "ohne_wirkung")  # Regel 19 wieder 3-mal verletzt
         self.assertEqual(w["konto-last"]["status"], "gewirkt")             # keine Zeit über der Grenze
         liste = {c["empfehlung"]: c for c in self.wissen("aenderungen.json")["liste"] if c["projekt"] == "kassenbuch"}
-        self.assertEqual(liste["pruefer-anbieter"]["status"], "ohne_wirkung")
+        self.assertEqual(liste["worker-weniger"]["status"], "gewirkt")
         md = lies(a2["dateien"]["md"])
         self.assertIn("## Wirkung früherer Änderungen", md)
         # Muster über zwei Projekte -> Regelkandidat (Stufe 2)
@@ -461,7 +463,9 @@ class TestEntscheidungen(Grund):
         fl.entscheiden(p.steuer, "worker-weniger", "verwerfen", zustand=self.zustand)
         sv = self.wissen("startvorschlag.json")
         self.assertEqual((sv["rollen"]["worker"], sv["verworfen"]), (2, ["worker-weniger"]))
-        self.assertEqual(sv["zuordnung"]["pruefer"]["konto"], "codex", "die anderen Änderungen bleiben")
+        # mit zwei Workern greift „Last verlegen“: worker-2 zu Codex; der Prüfer bleibt bei Claude (Regel 19 erfüllt)
+        self.assertEqual((sv["zuordnung"]["worker-2"]["konto"], sv["zuordnung"]["pruefer"]["konto"]), ("codex", "konto2"))
+        self.assertEqual(fl.vorschlag_fehler(sv), [])
         status = {c["empfehlung"]: c["status"] for c in self.wissen("aenderungen.json")["liste"]}
         self.assertEqual(status["worker-weniger"], "zurueckgenommen")
         # und übernimmt sie doch
@@ -471,9 +475,11 @@ class TestEntscheidungen(Grund):
         ent = self.wissen("entscheidungen.json")
         self.assertEqual(ent[f"{a['id']}/worker-weniger"]["aktion"], "uebernehmen")
         # Rücknahme einer Änderung berechnet den Startvorschlag neu
-        c = next(x for x in self.wissen("aenderungen.json")["liste"] if x["empfehlung"] == "pruefer-anbieter")
+        c = next(x for x in self.wissen("aenderungen.json")["liste"] if x["empfehlung"] == "konto-last" and x["status"] == "aktiv")
         fl.zuruecknehmen(c["id"], zustand=self.zustand)
-        self.assertEqual(self.wissen("startvorschlag.json")["zuordnung"]["pruefer"]["konto"], "konto2")
+        sv = self.wissen("startvorschlag.json")
+        self.assertIn("konto-last", sv["verworfen"])
+        self.assertEqual(sv["rollen"]["worker"], 1)
         # ganzen Teamvorschlag verwerfen
         fl.entscheiden(p.steuer, "teamvorschlag", "verwerfen", zustand=self.zustand)
         self.assertEqual(self.wissen("startvorschlag.json")["status"], "verworfen")
@@ -659,6 +665,64 @@ class TestEchtdatenMusterGross(Grund):
         os.makedirs(os.path.join(steuer, "bruecke"))
         a = fl.auswerten(steuer, zustand=self.zustand, mit_git=False)
         self.assertIn("## Rollen\n- Keine Rollen erfasst", lies(a["dateien"]["md"]))
+
+
+class TestTeamvorschlagLiveMuster(Grund):
+    """Live-Befund 01.12.: Empfehlungen hoben sich auf (Last und Prüfer zu Codex, opus auf Codex), obwohl Codex gestört
+    und kaum gemessen war. Synthetisches Muster: konto2 an der Grenze, Codex gestört mit 3 Punkten, sonnet mit viel
+    Nacharbeit, Prüfer beim selben Anbieter wie die Mehrheit der Worker."""
+
+    def test_widerspruechlicher_vorschlag_wird_nie_gespeichert(self):
+        p = Projekt(self.tmp, "live", {"orchestrator": ("orchestrator", "konto2", "opus"), "taskmanager": ("taskmanager", "konto2", "sonnet"),
+                                       "worker-1": ("developer", "konto2", "sonnet"), "worker-2": ("developer", "konto2", "sonnet"),
+                                       "worker-3": ("developer", "codex", "gpt-6.2-sol"), "pruefer": ("reviewer", "konto2", "sonnet")})
+        for w, start in (("worker-1", 0), ("worker-2", 5)):
+            for i in range(3):
+                t = f"{w[-1]}{i}"
+                p.auftrag(w, f"T-{t}", start + i * 40, 25)
+                p.auftrag(w, f"T-{t}-N1", start + i * 40 + 26, 10)            # jede Aufgabe mit Nacharbeit, kaum Leerlauf
+                p.auftrag("pruefer", f"PR-T-{t}", start + i * 40 + 36, 3)
+        p.auftrag("worker-3", "T-9", 50, 1, ok=False, status="fehler", fehler="agent_prompt_stalled")
+        p.auftrag("worker-3", "T-9", 52, 1, ok=False, status="fehler", fehler="agent_prompt_stalled")
+        p.verbrauch("konto2", [(0, 60, "taskmanager"), (40, 75, "worker-1"), (90, 88, "pruefer"), (125, 93, "worker-2")])  # an der Grenze
+        p.verbrauch("codex", [(0, 10, "worker-3"), (60, 13, "worker-3")])                                               # 3 Punkte
+        a = fl.auswerten(p.steuer, zustand=self.zustand, mit_git=False)
+        ids = {e["id"]: e for e in a["empfehlungen"]}
+        self.assertTrue(a["rollen"]["worker-3"]["gestoert"])
+        self.assertEqual(a["konten"]["codex"]["punkte"], 3.0)
+        # keine Verschiebung zum gestörten, kaum gemessenen Codex: Last und Prüfer nur als Hinweis
+        self.assertEqual((ids["konto-last"]["art"], ids["konto-last"]["stufe"]), ("hinweis", 0))
+        self.assertIn("Codex: gestört", ids["konto-last"]["text"])
+        self.assertEqual((ids["pruefer-anbieter"]["art"], ids["pruefer-anbieter"]["stufe"]), ("hinweis", 0))
+        tv = a["teamvorschlag"]
+        self.assertEqual({k: v["konto"] for k, v in tv["zuordnung"].items() if k.startswith("worker-") or k == "pruefer"},
+                         {"worker-1": "konto2", "worker-2": "konto2", "worker-3": "codex", "pruefer": "konto2"})
+        for k, v in tv["zuordnung"].items():  # Modell passt immer zum Anbieter
+            self.assertTrue(fl.modell_passt(fl.anbieter_von(v["konto"], v["modell"]), v["modell"]), (k, v))
+        self.assertEqual(tv["zuordnung"]["worker-1"]["modell"], "opus", "stärkeres Modell beim eigenen Anbieter")
+        # Regel 19 bleibt verletzt (Prüfer und Mehrheit der Worker bei Claude): kein gespeicherter Startvorschlag, nur Begründung
+        self.assertIn("Regel 19", " ".join(tv["fehler"]))
+        self.assertIn("Nicht gespeichert, weil widersprüchlich", " ".join(tv["begruendung"]))
+        self.assertIsNone(self.wissen("startvorschlag.json"))
+        self.assertIsNone(self.wissen("aenderungen.json"))
+
+    def test_selbstpruefung_erkennt_den_live_vorschlag(self):
+        live = {"rollen": {"orchestrator": 1, "taskmanager": 1, "worker": 2, "pruefer": 1, "tester": 0},
+                "zuordnung": {"orchestrator": {"konto": "konto2", "modell": "opus"}, "taskmanager": {"konto": "konto2", "modell": "sonnet"},
+                              "worker-1": {"konto": "codex", "modell": "opus"}, "worker-2": {"konto": "codex", "modell": "gpt-6.2-sol"},
+                              "pruefer": {"konto": "codex", "modell": "gpt-6.2-sol"}}}
+        fehler = fl.vorschlag_fehler(live)
+        self.assertEqual(fehler[0], "worker-1: Modell opus gibt es bei Codex nicht")
+        self.assertIn("Regel 19", fehler[1])          # Prüfer und alle Worker bei Codex, obwohl Claude im Team ist
+        live["zuordnung"]["worker-1"] = {"konto": "codex", "modell": "gpt-6.2-sol"}
+        self.assertIn("Regel 19", " ".join(fl.vorschlag_fehler(live)))     # Prüfer bei Codex wie die Mehrheit der Worker
+        live["zuordnung"]["pruefer"] = {"konto": "konto2", "modell": "sonnet"}
+        live["zuordnung"]["worker-2"] = {"konto": "konto2", "modell": "sonnet"}
+        live["rollen"]["worker"] = 3
+        live["zuordnung"]["worker-3"] = {"konto": "codex", "modell": "gpt-6.2-sol"}
+        live["zuordnung"]["worker-1"] = {"konto": "konto2", "modell": "opus"}
+        live["zuordnung"]["pruefer"] = {"konto": "codex", "modell": "gpt-6.2-sol"}
+        self.assertEqual(fl.vorschlag_fehler(live), [], "Prüfer bei Codex, Mehrheit der Worker bei Claude: gültig")
 
 
 class TestKommandozeile(Grund):
