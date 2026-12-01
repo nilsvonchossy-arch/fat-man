@@ -90,6 +90,9 @@ test.describe('Assistent „Neue Sitzung“', () => {
     await expect(page.locator('.est-row[data-konto="agy"]')).toContainText('vorsichtig');
     await page.getByRole('link', { name: 'Weiter' }).click();
 
+    // Voreinstellung nach Nils: 5-h-Fenster bis 100 %, Woche bis 97 %
+    await expect(page.locator('.limit-top output').first()).toHaveText('100 %');
+    await expect(page.locator('.limit-top output').nth(1)).toHaveText('97 % der Woche');
     await page.getByLabel('Grenze 5-Stunden-Fenster').fill('80');
     await expect(page.locator('.limit-top output').first()).toHaveText('80 %');
     await page.getByRole('switch', { name: 'Zusätzlich per Telegram melden' }).click();
