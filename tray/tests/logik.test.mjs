@@ -102,6 +102,9 @@ test('Nur die zwei festen Befehle (F8)', () => {
   const args = L.startArgs('C:\\dev\\fat-man');
   assert.deepEqual(args.slice(0, 5), ['-d', 'Ubuntu', '--cd', 'C:\\dev\\fat-man\\leitstand', '--']);
   assert.match(args[7], /exec node server\/main\.ts$/);
+  // Oberfläche wird auch nach einem Update neu gebaut, nicht nur wenn dist fehlt
+  assert.match(args[7], /find web shared vite\.config\.ts -newer dist\/index\.html/);
+  assert.match(args[7], /\|\| npx vite build;/);
   assert.ok(L.befehlErlaubt('spawn', 'wsl.exe', args));
   assert.ok(!L.befehlErlaubt('spawn', 'wsl.exe', [...args.slice(0, 7), 'rm -rf ~']));
   assert.ok(!L.befehlErlaubt('spawn', 'cmd.exe', args));

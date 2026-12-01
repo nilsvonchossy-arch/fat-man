@@ -134,7 +134,7 @@ h2 { text-wrap: balance; margin: 0 0 8px; font-size: 13px; font-weight: 600; col
         <small>Das Symbol zeigt den Zustand weiter, nur Windows-Hinweise schweigen.</small></div>
       <div class="feld"><label for="kuerzel">Alt+Shift+F öffnet den Leitstand<input class="schalter" type="checkbox" id="kuerzel"></label></div>
       <button class="btn" id="rechte2" type="button">Rechte verwalten …</button>
-      <div class="fuss"><span>Tray-Starter 1.1, fragt alle 10 s</span><button class="link" id="fertig" type="button">Fertig</button></div>
+      <div class="fuss"><span>Tray-Starter 1.2, fragt alle 10 s</span><button class="link" id="fertig" type="button">Fertig</button></div>
     </div>
   </section>
 </main>
@@ -257,7 +257,8 @@ const FatManTray = (() => {
   function startArgs(ordner) {
     if (!ordnerErlaubt(ordner)) throw new Error('Ordner nicht erlaubt');
     return ['-d', 'Ubuntu', '--cd', ordner.replace(/\\+$/, '') + '\\leitstand', '--', 'bash', '-lc',
-      'export PATH="$HOME/.local/bin:$PATH"; test -f dist/index.html || npx vite build; exec node server/main.ts'];
+      // Neu bauen, wenn dist fehlt oder web/, shared/ oder vite.config.ts neuer sind (sonst liefe nach einem Update die alte Oberfläche).
+      'export PATH="$HOME/.local/bin:$PATH"; [ -f dist/index.html ] && [ -z "$(find web shared vite.config.ts -newer dist/index.html 2>/dev/null | head -c1)" ] || npx vite build; exec node server/main.ts'];
   }
   /** Prüft, ob ein Befehl zu den beiden erlaubten gehört (Selbstbeschränkung, auch im Test genutzt). */
   function befehlErlaubt(art, befehl, args) {
