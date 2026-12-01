@@ -844,6 +844,39 @@ def rollen_zahl(kz):
     return {a: sum(1 for r in kz["rollen"].values() if r["art"] == a) for a in ROLLEN_ARTEN}
 
 
+_MODELL_FAMILIE = {"claude": re.compile(r"claude|opus|sonnet|haiku", re.I), "codex": re.compile(r"gpt|codex|luna|\bo\d", re.I),
+                   "gemini": re.compile(r"gemini|flash", re.I)}
+
+
+def modell_passt(anbieter, modell):
+    return not modell or modell == "standard" or (anbieter in _MODELL_FAMILIE and bool(_MODELL_FAMILIE[anbieter].search(str(modell))))
+
+
+def vorschlag_fehler(tv):
+    """Widerspruchsprüfung eines Teamvorschlags vor dem Speichern (wie pruefePlan im Leitstand plus Regel 19):
+    gültige Rollenzahlen, jede Rolle besetzt, Modell passt zum Anbieter des Kontos, Prüfer nicht beim Anbieter der
+    Mehrheit der Worker, wenn das Team mehr als einen Anbieter hat."""
+    f, rz, zu = [], tv.get("rollen") or {}, tv.get("zuordnung") or {}
+    if rz.get("taskmanager") != 1:
+        f.append("kein Taskmanager")
+    if not 1 <= (rz.get("worker") or 0) <= 4:
+        f.append("Zahl der Worker außerhalb 1 bis 4")
+    soll = [a for a in ("orchestrator", "taskmanager") if rz.get(a)] + [f"worker-{i}" for i in range(1, (rz.get("worker") or 0) + 1)] \
+        + [a for a in ("pruefer", "tester") if rz.get(a)]
+    for k in soll:
+        z = zu.get(k)
+        if not z or not z.get("konto"):
+            f.append(f"{k} ohne Konto")
+        elif not modell_passt(anbieter_von(z["konto"], z.get("modell")), z.get("modell")):
+            f.append(f"{k}: Modell {z.get('modell')} gibt es bei {KONTO_NAMEN.get(z['konto'], z['konto'])} nicht")
+    w = [anbieter_von(zu[k]["konto"], zu[k].get("modell")) for k in soll if k.startswith("worker-") and zu.get(k)]
+    if rz.get("pruefer") and zu.get("pruefer") and w:
+        pa = anbieter_von(zu["pruefer"]["konto"], zu["pruefer"].get("modell"))
+        if len(set(w) | {pa}) > 1 and sum(1 for x in w if x == pa) * 2 > len(w):
+            f.append("Prüfer beim selben Anbieter wie die Mehrheit der Worker (Regel 19)")
+    return f
+
+
 def _worker_neu_nummerieren(zuordnung):
     """Worker-Schlüssel lückenlos halten (worker-1, worker-3 -> worker-1, worker-2), wie die Instanzen im Leitstand."""
     alt = sorted((k for k in zuordnung if k.startswith("worker-")), key=lambda k: int(k.split("-")[1]) if k.split("-")[1].isdigit() else 99)
@@ -967,8 +1000,9 @@ def empfehlungen(kz, ohne=()):
                 {"tasks": m["tasks"], "nacharbeit_quote": m["nacharbeit_quote"]}, sicher_m, {"kennzahl": "nacharbeit_quote", "richtung": "sinken"})
             if anwenden(eid, sicher_m):
                 for k in keys:
-                    if ziel and k in vorschlag["zuordnung"]:
-                        vorschlag["zuordnung"][k]["modell"] = ziel
+                    z = vorschlag["zuordnung"].get(k)
+                    if ziel and z and anbieter_von(z["konto"], z.get("modell")) == m["anbieter"]:
+                        z["modell"] = ziel
                 vorschlag["begruendung"].append(text)
         elif m["nacharbeit_quote"] is not None and m["nacharbeit_quote"] == 0 and st == "stark" and m["anbieter"] == "claude":
             eid = f"modell-billiger-{m['anbieter']}-{m['modell']}"
@@ -978,8 +1012,9 @@ def empfehlungen(kz, ohne=()):
                 {"tasks": m["tasks"], "nacharbeit_quote": 0}, sicher_m, {"kennzahl": "punkte_je_auftrag", "richtung": "sinken"})
             if anwenden(eid, sicher_m):
                 for k in keys:
-                    if k in vorschlag["zuordnung"]:
-                        vorschlag["zuordnung"][k]["modell"] = "sonnet"
+                    z = vorschlag["zuordnung"].get(k)
+                    if z and anbieter_von(z["konto"], z.get("modell")) == m["anbieter"]:
+                        z["modell"] = "sonnet"
                 vorschlag["begruendung"].append(text)
 
     # Prüfer beim anderen Anbieter (Regel 19)
@@ -1062,6 +1097,9 @@ def empfehlungen(kz, ohne=()):
                                            "zu wenig, um die Besetzung zu beurteilen. Der Vorschlag bleibt beim bisherigen Team.")
     gleich = vorschlag["rollen"] == zahl_art and vorschlag["zuordnung"] == inst
     vorschlag["veraendert"] = not gleich
+    vorschlag["fehler"] = vorschlag_fehler(vorschlag) if not gleich else []
+    if vorschlag["fehler"]:
+        vorschlag["begruendung"].append("Nicht gespeichert, weil widersprüchlich: " + "; ".join(vorschlag["fehler"]) + ".")
     if gleich and not vorschlag["begruendung"]:
         vorschlag["begruendung"].append("Das Team passte: Für ein ähnliches Projekt dieselbe Besetzung.")
     return out, vorschlag
@@ -1461,7 +1499,7 @@ def auswerten(steuer, anlass="abruf", zustand=None, mit_git=True, jetzt=None):
                              "titel": f"Regelkandidat: {m['titel']}", "text": f"Tritt in {m['anzahl']} Projekten auf ({', '.join(m['projekte'])}). "
                              + (f"Bestehender Kandidat {m['kandidat']} bekommt einen Beleg." if m["kandidat"] else "Entwurf liegt bereit."),
                              "belege": {"projekte": m["projekte"]}, "entwurf": m["entwurf"], **({"kandidat": m["kandidat"]} if m["kandidat"] else {})})
-        if tv["veraendert"] and not d["lernen_start"].get("ohne_lernen"):
+        if tv["veraendert"] and not tv.get("fehler") and not d["lernen_start"].get("ohne_lernen"):
             sv = {"id": a["id"], "projekt": a["projekt"], "zeit": a["zeit"], "rollen": tv["rollen"], "zuordnung": tv["zuordnung"],
                   "begruendung": tv["begruendung"], "status": "aktiv"}
             schreibe_json(os.path.join(ordner, "startvorschlag.json"), sv)
@@ -1560,6 +1598,8 @@ def _auto_ersetzen(ordner, projekt):
 def _startvorschlag_neu(ordner, a, ohne, von="Fat Man"):
     """Teamvorschlag ohne die verworfenen Empfehlungen neu berechnen und als Startvorschlag ablegen."""
     _, tv = empfehlungen(a, ohne=ohne)
+    if tv.get("fehler"):  # nie einen widersprüchlichen Startvorschlag speichern
+        tv = dict(tv, veraendert=False)
     sv = {"id": a["id"], "projekt": a["projekt"], "zeit": iso(time.time()), "rollen": tv["rollen"], "zuordnung": tv["zuordnung"],
           "begruendung": tv["begruendung"], "status": "aktiv" if tv["veraendert"] else "unveraendert", "verworfen": sorted(ohne), "von": von}
     schreibe_json(os.path.join(ordner, "startvorschlag.json"), sv)
