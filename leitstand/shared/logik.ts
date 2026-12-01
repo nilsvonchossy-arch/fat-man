@@ -531,4 +531,4 @@ export function ereignisAus(projekt: string, zeile: unknown): Ereignis | null {
 
 /** Stand der Schnittstelle zwischen Server und Oberfläche. Steigt, wenn die Oberfläche neue Endpunkte braucht.
  *  Der Server sendet ihn als Kopf X-Fat-Man-Stand; fehlt er oder weicht er ab, läuft noch ein älterer Server (P1). */
-export const API_STAND = 5; // 4: Grenze je Sitzung, Rollenzustände „unerreichbar“ und „kontingent“; 5: Lernen (AP11)
+export const API_STAND = 6; // 4: Grenze je Sitzung, Rollenzustände „unerreichbar“ und „kontingent“; 5: Lernen (AP11); 6: Stillstand (Weckruf)

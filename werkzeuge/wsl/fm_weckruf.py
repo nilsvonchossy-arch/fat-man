@@ -27,7 +27,11 @@ Regeln (alle Zeiten in Sekunden, `jetzt` wird übergeben, damit sich alles ohne 
 import json
 import os
 import re
+import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fm_lernen as fl  # noqa: E402  (eine Fertig-Erkennung für Auswertung, Weckruf und Leitstand)
 
 RUHE_S = 5 * 60
 TAKT_S = 30 * 60
@@ -39,7 +43,6 @@ WIEDERHOLUNG_S = 2 * 60 * 60
 MAX_WIEDERHOLUNG_S = 8 * 60 * 60
 
 # Registerstatus sind Freitext („PASS – abgenommen (0c08a6e)“, „erledigt: AP-06-N1 PASS …“)
-FERTIG = re.compile(r"^\s*(?:done|fertig|erledigt|pass(?:ed)?|abgenommen|abgeschlossen|integriert|merged)\b|\babgenommen\b", re.I)
 WARTET_AUF_NILS = re.compile(r"wartet\s+auf\s+nils|stufe\s*2|freigabe\s+(?:von\s+)?nils|entscheidung\s+(?:von\s+)?nils", re.I)
 BEREIT = ("idle", "done")
 HINDERNIS_TEXT = {"blocked": "zeigt einen Dialog", "nicht-erreichbar": "ist nicht erreichbar", "kontingent": "hat kein Kontingent mehr",
@@ -65,7 +68,8 @@ def lies_json(pfad):
 
 
 def auftrag_fertig(status):
-    return bool(FERTIG.search(str(status or "")))
+    """Registerstatus ist Freitext („PASS – abgenommen (0c08a6e)“, „erledigt: AP-06-N1 PASS …“): wie fm_lernen.fertig_aus."""
+    return fl.fertig_aus(status)
 
 
 def offene_auftraege(register):
