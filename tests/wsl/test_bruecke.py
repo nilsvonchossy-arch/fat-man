@@ -490,6 +490,31 @@ class TestLagebild(Grund):
         self.assertTrue(any("pruefer" in h["title"] for h in self.herdr.hinweise))
 
 
+class TestNamenFehler(Grund):
+    def test_umbenennen_scheitert_nur_ein_eintrag_je_grund(self):
+        # Befund Echtdaten 30.11.: name_fehler je Runde füllte das Protokoll mit über 100 000 Zeilen
+        from schein_herdr import ScheinFehler
+        self.herdr.umbenennen_fehler = ScheinFehler("name_taken", "name worker-1 already in use")
+        for _ in range(5):
+            self.br.lagebild()
+        fehler = [e for e in (json.loads(z) for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()) if e["art"] == "name_fehler"]
+        self.assertEqual(len(fehler), 1, "nur der erste Fehler")
+        self.herdr.umbenennen_fehler = ScheinFehler("name_invalid", "anderer Grund")
+        self.br.lagebild()
+        self.br.lagebild()
+        fehler = [e for e in (json.loads(z) for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()) if e["art"] == "name_fehler"]
+        self.assertEqual(len(fehler), 2, "geänderter Grund wird einmal protokolliert")
+        self.herdr.umbenennen_fehler = None   # klappt wieder: gesetzt, Merker zurückgesetzt
+        self.br.lagebild()
+        self.assertIn(("w1:p2", "worker-1"), self.herdr.umbenannt)
+        self.assertNotIn("worker-1", self.br.namen_fehler)
+        self.herdr.agent("w1:p2", None, art="codex")   # Rolle neu gestartet, Name wieder weg, Umbenennen scheitert erneut
+        self.herdr.umbenennen_fehler = ScheinFehler("name_taken", "name worker-1 already in use")
+        self.br.lagebild()
+        fehler = [e for e in (json.loads(z) for z in lies(os.path.join(self.steuer, "bruecke", "ereignisse.jsonl")).splitlines()) if e["art"] == "name_fehler"]
+        self.assertEqual(len(fehler), 3, "nach einem Erfolg zählt ein neuer Fehler wieder")
+
+
 class TestRueckgabenUndCommits(Grund):
     def test_aeltere_rueckgabe_bleibt_erhalten(self):
         for inhalt in ("erste", "zweite"):

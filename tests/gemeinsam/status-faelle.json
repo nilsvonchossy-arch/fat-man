@@ -1,0 +1,27 @@
+{
+ "hinweis": "Registerstatus ist Freitext des Taskmanagers. werkzeuge/wsl/fm_lernen.py (fertig_aus, nacharbeit_aus) und leitstand/shared/logik.ts (istFertigStatus, spalteAus) müssen gleich entscheiden. Synthetische Beispiele.",
+ "faelle": [
+  {"status": "abgenommen", "fertig": true, "spalte": "fertig", "nacharbeit": false},
+  {"status": "DONE", "fertig": true, "spalte": "fertig", "nacharbeit": false},
+  {"status": "integriert", "fertig": true, "spalte": "fertig", "nacharbeit": false},
+  {"status": "erledigt", "fertig": true, "spalte": "fertig", "nacharbeit": false},
+  {"status": "PASS – abgenommen (1a2b3c4)", "fertig": true, "spalte": "fertig", "nacharbeit": false},
+  {"status": "PASS (Runde 2) – abgenommen", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "PASS (nach N1) – abgenommen", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "PASS mit Auflagen (K1, K2) – abgenommen", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "PASS mit Auflage A1, Nacharbeit T-07-N1 vorbereitet", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "erledigt: T-06-N1 PASS, T-08 PASS mit Auflagen", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "PASS (A1 behoben 9f8e7d6)", "fertig": true, "spalte": "fertig", "nacharbeit": true},
+  {"status": "nicht abgenommen", "fertig": false, "spalte": "offen", "nacharbeit": false},
+  {"status": "noch nicht fertig", "fertig": false, "spalte": "offen", "nacharbeit": false},
+  {"status": "geliefert (5d6e7f8); Prüfung gebündelt", "fertig": false, "spalte": "pruefung", "nacharbeit": false},
+  {"status": "in prüfung", "fertig": false, "spalte": "pruefung", "nacharbeit": false},
+  {"status": "r1 blockiert (Bestätigungsdialog); Neuzustellung r2", "fertig": false, "spalte": "blockiert", "nacharbeit": false},
+  {"status": "review-fail", "fertig": false, "spalte": "blockiert", "nacharbeit": true},
+  {"status": "wartet auf Nils (Stufe 2)", "fertig": false, "spalte": "blockiert", "nacharbeit": false},
+  {"status": "in arbeit", "fertig": false, "spalte": "arbeit", "nacharbeit": false},
+  {"status": "vergeben", "fertig": false, "spalte": "arbeit", "nacharbeit": false},
+  {"status": "offen", "fertig": false, "spalte": "offen", "nacharbeit": false},
+  {"status": "", "fertig": false, "spalte": "offen", "nacharbeit": false}
+ ]
+}

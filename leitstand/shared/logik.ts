@@ -23,6 +23,16 @@ export function instanzen(rollen: Rollenzahl): Instanz[] {
 
 export const ANBIETER_VON: Record<KontoId, 'claude' | 'codex' | 'gemini'> = { konto1: 'claude', konto2: 'claude', codex: 'codex', agy: 'gemini', gemini: 'gemini' };
 
+/** Anbieter hinter Konto und Modell: Antigravity mit Claude-Modell ist Claude, nicht Gemini (Regel 19; wie anbieter_von in fm_lernen.py). */
+export function anbieterVon(konto: KontoId, modell?: string | null): 'claude' | 'codex' | 'gemini' {
+  const m = String(modell || '').toLowerCase();
+  if (konto === 'agy' || konto === 'gemini') {
+    if (/claude|opus|sonnet|haiku/.test(m)) return 'claude';
+    if (/\bgpt|codex/.test(m)) return 'codex';
+  }
+  return ANBIETER_VON[konto];
+}
+
 function modellVon(k: Konto | undefined, wunsch: string[]): string {
   if (!k || !k.modelle.length) return '';
   for (const w of wunsch) { const m = k.modelle.find((x) => x.id === w); if (m) return m.id; }
@@ -72,8 +82,8 @@ export function pruefHinweis(plan: Pick<Plan, 'rollen' | 'zuordnung'>): string |
   const pr = inst.find((i) => i.rolle === 'pruefer');
   const wk = inst.filter((i) => i.rolle === 'worker');
   if (!pr || !wk.length || !plan.zuordnung[pr.key]) return null;
-  const pa = ANBIETER_VON[plan.zuordnung[pr.key].konto];
-  const andere = wk.some((w) => plan.zuordnung[w.key] && ANBIETER_VON[plan.zuordnung[w.key].konto] !== pa);
+  const pa = anbieterVon(plan.zuordnung[pr.key].konto, plan.zuordnung[pr.key].modell);
+  const andere = wk.some((w) => plan.zuordnung[w.key] && anbieterVon(plan.zuordnung[w.key].konto, plan.zuordnung[w.key].modell) !== pa);
   return andere ? null : 'Prüfer und alle Worker arbeiten beim selben Anbieter. Besser: Prüfer oder einen Worker auf den anderen Anbieter legen, damit unabhängig geprüft wird.';
 }
 
@@ -272,9 +282,17 @@ const kurz = (x: unknown, n = 160): string => String(x ?? '').replace(/\s+/g, ' 
 export const TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 
 /** Registerstatus (frei formuliert, Deutsch oder Englisch) auf eine Brettspalte abbilden. Unbekanntes bleibt „offen“. */
+/** Registerstatus ist Freitext („PASS (Runde 2) – abgenommen“, „erledigt: T-6-N1 PASS“): Ein Fertig-Wort zählt, solange
+ *  es nicht verneint ist. Wie fertig_aus in werkzeuge/wsl/fm_lernen.py; gemeinsame Fälle in tests/gemeinsam/status-faelle.json. */
+export function istFertigStatus(status: unknown): boolean {
+  const s = String(status ?? '').trim();
+  return /\b(abgenommen|erledigt|integriert|merged|gemergt|done|fertig|pass(?:ed)?)\b/i.test(s)
+    && !/\b(nicht|noch\s+nicht|kein)\s+(fertig|abgenommen|erledigt|bestanden|done)\b/i.test(s);
+}
+
 export function spalteAus(status: string): Spalte {
   const s = String(status || '').trim().toLowerCase();
-  if (/^(done|fertig|erledigt|pass|passed|abgenommen|integriert|merged)$/.test(s)) return 'fertig';
+  if (istFertigStatus(s)) return 'fertig';
   if (/(block|stufe.?2|wartet.?auf.?nils|fehl|fail|abgebrochen|abgelehnt|konflikt)/.test(s)) return 'blockiert';
   if (/(pruef|prüf|review|test|abnahme|geliefert|delivered)/.test(s)) return 'pruefung';
   if (/(arbeit|vergeben|zugestellt|running|läuft|laeuft|progress|aktiv|gestartet|started)/.test(s)) return 'arbeit';

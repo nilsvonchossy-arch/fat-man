@@ -24,6 +24,7 @@ class ScheinHerdr:
         self.agenten = {}          # pane_id -> {"name", "agent", "agent_status"}
         self.prompts = []          # (pane_id, text)
         self.umbenannt = []        # (pane_id, name)
+        self.umbenennen_fehler = None  # ScheinFehler: agent.rename schlägt fehl (z. B. Name schon vergeben)
         self.hinweise = []
         self.bildschirm = {}       # pane_id -> text
         self.bei_prompt = None     # funktion(pane_id, text) -> agent_status nach dem Warten
@@ -82,6 +83,9 @@ class ScheinHerdr:
             return {"type": "agent_list", "agents": [self._info(k) for k in self.agenten]}
         if m == "agent.get":
             return {"type": "agent_info", "agent": self._info(p["target"])}
+        if m == "agent.rename" and self.umbenennen_fehler is not None:
+            self.agenten[p["target"]]  # KeyError, wenn kein Agent
+            raise self.umbenennen_fehler
         if m == "agent.rename":
             self.agenten[p["target"]]["name"] = p.get("name")
             self.umbenannt.append((p["target"], p.get("name")))

@@ -110,6 +110,7 @@ class Bruecke:
         self.meldungen = deque()   # Texte an den Taskmanager
         self.zustand = {}          # name -> letzter agent_status
         self.unerreichbar = {}     # name -> Befund nach agent_prompt_stalled (bis die Rolle wieder arbeitet)
+        self.namen_fehler = {}     # name -> letzter Grund, warum agent.rename scheiterte (nur einmal protokollieren)
         self.verbrauch_sperre = threading.Lock()
         self.lernen_takt = LERNEN_TAKT_S
         self.lernen_zuletzt = 0.0
@@ -279,8 +280,13 @@ class Bruecke:
                 try:
                     self.rufe("agent.rename", {"target": m["pane_id"], "name": name})
                     self.ereignis("name_gesetzt", name=name, pane=m["pane_id"])
+                    self.namen_fehler.pop(name, None)
                 except hd.HerdrFehler as e:
-                    self.ereignis("name_fehler", name=name, grund=str(e))
+                    # Scheitert das Umbenennen, versucht die Brücke es weiter, protokolliert aber nur den ersten Fehler
+                    # bzw. einen geänderten Grund (Befund 30.11.: sonst ein name_fehler je Runde, über 100 000 Zeilen)
+                    if self.namen_fehler.get(name) != str(e):
+                        self.namen_fehler[name] = str(e)
+                        self.ereignis("name_fehler", name=name, grund=str(e))
             alt = self.zustand.get(name)
             if alt != st:
                 self.zustand[name] = st
