@@ -24,6 +24,29 @@ function uhrzeit(iso: string): string {
   return d.toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Stillstand trotz offener Aufträge (Weckruf der Brücke): kurz in der Zeile, ausführlich im aufgeklappten Teil. */
+function StillKurz({ s }: { s: Sitzung }) {
+  const w = s.stillstand;
+  if (!w) return null;
+  return <small className="still-kurz">steht seit {uhrzeit(w.seit)}{w.erinnert ? ', du wurdest erinnert' : w.naechster ? `, nächster Weckruf ${uhrzeit(w.naechster)}` : ''}</small>;
+}
+
+function StillLang({ s, jetzt }: { s: Sitzung; jetzt: Date }) {
+  const w = s.stillstand;
+  if (!w) return null;
+  return (
+    <p className="stillstand" data-erinnert={w.erinnert ? 'ja' : 'nein'}>
+      <Icon n="warn" />
+      <span>
+        Team steht seit {uhrzeit(w.seit)} still ({dauerSeit(w.seit, jetzt).replace(/^seit /, '')}), {w.offen} {w.offen === 1 ? 'Auftrag' : 'Aufträge'} offen. Grund: {w.grund}.{' '}
+        {w.naechster ? `Nächster Weckruf um ${uhrzeit(w.naechster)}.` : 'Kein Weckruf geplant.'}
+        {w.weckrufe ? ` Bisher ${w.weckrufe} ${w.weckrufe === 1 ? 'Weckruf' : 'Weckrufe'} an den Taskmanager.` : ''}
+        {w.erinnert ? ` Fat Man hat dich um ${uhrzeit(w.erinnert)} erinnert.` : ''}
+      </span>
+    </p>
+  );
+}
+
 function PauseKnopf({ s }: { s: Sitzung }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState('');
@@ -63,6 +86,7 @@ function Zeile({ s, konten, offen, umschalten, jetzt }: { s: Sitzung; konten: Ko
           <small><span>{s.gesamt ? `${s.fertig} von ${s.gesamt} Aufträgen` : 'noch keine Aufträge'}</span></small>
           <span className="prog-bar" role="progressbar" aria-valuenow={anteil} aria-valuemin={0} aria-valuemax={100} aria-label={`Fortschritt ${s.projekt}`}><i style={{ transform: `scaleX(${anteil / 100})` }} /></span>
           <Zustand s={s} />
+          <StillKurz s={s} />
         </span>
         <svg className="i chev" aria-hidden="true"><use href="#i-chev" /></svg>
       </button>
@@ -76,6 +100,7 @@ function Zeile({ s, konten, offen, umschalten, jetzt }: { s: Sitzung; konten: Ko
               <span className="wer">{k(t.konto)?.name || t.konto}, {modellName(t.modell, k(t.konto)?.modelle)}</span>
             </li>))}
           </ul>
+          <StillLang s={s} jetzt={jetzt} />
           <p className="grenze-projekt" data-quelle={(s.grenze ?? GRENZE_STANDARD).quelle}><Begriff k="grenze">Kontingentgrenze</Begriff>: {grenzeSatz5(s.grenze ?? GRENZE_STANDARD)}</p>
         </div>
         <div className="row-actions">
@@ -159,7 +184,7 @@ export function Start({ lage, verbunden, jetzt, teil }: { lage: Lage | null; ver
             <div className="panel-head"><h2 id="warte-t">Wartet auf dich</h2><span className="count">{lage.fragen.length}</span></div>
             {lage.fragen.length === 0 ? <p className="empty-ok">Nichts offen. Fragt eine Rolle etwas, erscheint es hier.</p> : lage.fragen.map((f) => (
               <div className="ask" key={f.id}>
-                <div className="ask-top"><Icon n={f.art === 'unerreichbar' ? 'warn' : 'ask'} /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : f.art === 'unerreichbar' ? `${anzeigeName(f.von)} ist nicht erreichbar` : `${anzeigeName(f.von)} fragt`}</span>{f.art === 'unerreichbar' ? null : <Begriff k="stufe2" />}</div>
+                <div className="ask-top"><Icon n={f.art ? 'warn' : 'ask'} /><span><b>{f.projekt}</b>, {f.entscheidungen ? 'offene Entscheidung' : f.art === 'unerreichbar' ? `${anzeigeName(f.von)} ist nicht erreichbar` : f.art === 'stillstand' ? 'Team steht still' : `${anzeigeName(f.von)} fragt`}</span>{f.art ? null : <Begriff k="stufe2" />}</div>
                 <p>{f.text}</p>
                 {f.entscheidungen ? <div className="entscheidung">{f.entscheidungen}</div> : null}
               </div>

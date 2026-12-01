@@ -31,7 +31,6 @@ import tempfile
 import time
 
 VERSION = 1
-FERTIG = re.compile(r"^(done|fertig|erledigt|pass|passed|abgenommen|integriert|merged)$", re.I)
 ART_AUS = {"orchestrator": "orchestrator", "taskmanager": "taskmanager", "developer": "worker", "reviewer": "pruefer",
            "tester": "tester"}
 ANBIETER = {"konto1": "claude", "konto2": "claude", "codex": "codex", "agy": "gemini", "gemini": "gemini"}
@@ -90,14 +89,22 @@ def lies_text(pfad, grenze=400_000):
         return ""
 
 
-def jsonl(pfad):
+def jsonl(pfad, ohne_arten=()):
+    """JSON-Zeilen als Strom lesen, ohne Größengrenze (Ereignisdateien werden groß). Zeilen der Arten in `ohne_arten`
+    (Rauschen wie wiederholte name_fehler) werden vor dem Parsen übersprungen, kaputte Zeilen ebenso."""
+    marken = tuple(f'"art": "{a}"' for a in ohne_arten) + tuple(f'"art":"{a}"' for a in ohne_arten)
     out = []
-    for z in lies_text(pfad, 20_000_000).splitlines():
-        if z.strip():
-            try:
-                out.append(json.loads(z))
-            except ValueError:
-                pass  # kaputte Zeile überspringen
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for z in f:
+                if not z.strip() or (marken and any(m in z for m in marken)):
+                    continue
+                try:
+                    out.append(json.loads(z))
+                except ValueError:
+                    pass  # kaputte Zeile überspringen
+    except OSError:
+        return []
     return out
 
 
@@ -244,24 +251,121 @@ def grenze_aus_regeln(text):
     return dict(g, quelle="projektregel", regel=", ".join(ids), text=wortlaut)
 
 
+# ======================= Status, Kennungen, Anbieter (gemeinsame Regeln, Fälle in tests/gemeinsam/) =======================
+
+# Registerstatus ist Freitext des Taskmanagers („PASS (Runde 2) – abgenommen“, „erledigt: T-6-N1 PASS“). Wie
+# istFertigStatus in leitstand/shared/logik.ts; gemeinsame Fälle in tests/gemeinsam/status-faelle.json.
+_FERTIG_WORT = re.compile(r"\b(abgenommen|erledigt|integriert|merged|gemergt|done|fertig|pass(?:ed)?)\b", re.I)
+_NICHT_FERTIG = re.compile(r"\b(nicht|noch\s+nicht|kein)\s+(fertig|abgenommen|erledigt|bestanden|done)\b", re.I)
+_NACHARBEIT_WORT = re.compile(r"nacharbeit|runde\s*[2-9]|\bnach\s+n\d|auflage|behoben|\bfail", re.I)
+_NACHARBEIT_ID = re.compile(r"-[Nn]\d+(?:-[A-Za-z0-9]+)?$")       # T-07-N1, T-06-N1-H: Nacharbeit zu T-07, T-06
+_PRUEF_PRAEFIX = re.compile(r"^(?:PR|PRUEF|PRÜF|REV|REVIEW|TST)-", re.I)
+_PRUEF_RUNDE = re.compile(r"-(?:R\d+|P)$")                       # PR-T-01-R2, T1-P
+RAUSCHEN = ("name_fehler", "name_gesetzt")                       # Brücken-Ereignisse ohne Wert für die Auswertung
+
+
+def fertig_aus(status):
+    """Ist ein Registerstatus (Freitext) fertig? Ein Fertig-Wort zählt, solange es nicht verneint ist."""
+    s = str(status or "").strip()
+    return bool(_FERTIG_WORT.search(s)) and not _NICHT_FERTIG.search(s)
+
+
+def nacharbeit_aus(status):
+    """Nennt ein Registerstatus Nacharbeit (Runde 2, nach N1, mit Auflage, behoben, FAIL)?"""
+    return bool(_NACHARBEIT_WORT.search(str(status or "")))
+
+
+def basis(task):
+    """Kennung des ursprünglichen Auftrags: T-07-N1 und T-07-N1-H gehören zu T-07."""
+    return _NACHARBEIT_ID.sub("", str(task or ""))
+
+
+def anbieter_von(konto, modell):
+    """Anbieter hinter Konto und Modell. Antigravity mit Claude-Modell ist Claude (Regel 19), nicht Gemini."""
+    m = str(modell or "").lower()
+    if konto in ("agy", "gemini"):
+        if re.search(r"claude|opus|sonnet|haiku", m):
+            return "claude"
+        if re.search(r"\bgpt|codex", m):
+            return "codex"
+    return ANBIETER.get(konto, konto)
+
+
+def bezug(task, text, dev_ids):
+    """Auf welche Entwickler-Aufträge (Basiskennungen) bezieht sich ein Prüfauftrag oder eine Prüf-Rückgabe?
+    Zuerst aus der eigenen Kennung (PR-T-03-04 → T-03, T-04; T1-P → T1), sonst aus Erwähnungen im Text."""
+    basen = {basis(d) for d in dev_ids}
+    t = str(task or "")
+    if basis(t) in basen:
+        return [basis(t)]
+    kern = _PRUEF_RUNDE.sub("", _PRUEF_PRAEFIX.sub("", t))
+    kandidaten = {basis(kern)}
+    m = re.match(r"^(.*?-)(\d+)((?:-\d+)+)$", kern)
+    if m:
+        breite = len(m.group(2))
+        kandidaten |= {f"{m.group(1)}{int(x):0{breite}d}" for x in [m.group(2)] + m.group(3).strip("-").split("-")}
+    treffer = sorted(k for k in kandidaten if k in basen)
+    if treffer:
+        return treffer
+    gefunden = {basis(d) for d in dev_ids if re.search(rf"(?<![\w-]){re.escape(d)}(?![\w-])", str(text or ""))}
+    return sorted(gefunden & basen)
+
+
 # ======================= Lesen =======================
+
+_VORLAGE_LABEL = re.compile(r"^\s*[*_]*\s*(Nächster sinnvoller Schritt|Offene Pflichtpunkte|Prüfungen|Ergebnis und|Status|Projekt\s*/|"
+                            r"Verwendete|Tatsächlich|Arbeitsbaum|Gestartete)", re.I)
+
+
+def _sauber(z):
+    """Markdown einer Zeile entfernen: Aufzählungszeichen, Fett/Kursiv, Code."""
+    z = re.sub(r"[*_`]{1,3}", "", z)
+    while True:
+        neu = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", z)
+        if neu == z:
+            break
+        z = neu
+    return re.sub(r"\s+", " ", z).strip(" -:;")
+
+
+def _lernauswertung(text):
+    """Text der „Kurzen Lernauswertung“ einer Rückgabe, ohne Markdown: Rest der Kennzeile und die folgenden
+    Zeilen bis zur Leerzeile oder zum nächsten Feld der Rückgabevorlage."""
+    zeilen = str(text or "").splitlines()
+    for i, z in enumerate(zeilen):
+        if not re.search(r"lernauswertung", z, re.I):
+            continue
+        m = re.search(r"lernauswertung(?:\s*\([^)]*\))?\s*[*_]*\s*:\s*[*_]*\s*(.*)$", z, re.I)
+        teile = [_sauber(m.group(1))] if m and _sauber(m.group(1)) else []
+        for w in zeilen[i + 1:i + 12]:
+            if not w.strip() or w.lstrip().startswith("#") or _VORLAGE_LABEL.match(w):
+                break
+            if _sauber(w):
+                teile.append(_sauber(w))
+        return "; ".join(teile)[:300]
+    return ""
+
 
 def _rueckgabe(pfad, task):
     text = lies_text(pfad, 200_000)
     kopf = re.search(r"eingesammelt von der Fat-Man-Brücke (\S+) aus .*?\(Rolle ([^,]+), Konto ([^)]+)\)", text)
-    st = re.search(r"^\s*Status:\s*(.+)$", text, re.M)
-    status = st.group(1).strip().lower() if st else ""
-    if "/" in status:
+    st = re.search(r"^\s*[*_]*Status[*_]*:\s*(.+)$", text, re.M)
+    status = _sauber(st.group(1)).lower() if st else ""
+    if re.search(r"\s/\s", status):
         status = ""  # Vorlage nicht ausgefüllt
     urteil = None
-    if re.search(r"\b(FAIL|NICHT BESTANDEN|NACHARBEIT)\b", text) or status.startswith("nacharbeit") or "fehlgeschlagen" in status:
+    verdikt = re.search(r"verdikt[^A-Za-z]{0,8}(PASS|FAIL)", text, re.I)
+    if verdikt:
+        urteil = "pass" if verdikt.group(1).upper() == "PASS" else "fail"
+    elif status.startswith("nacharbeit") or "fehlgeschlagen" in status:
+        urteil = "fail"
+    elif re.search(r"\b(FAIL|NICHT BESTANDEN|NACHARBEIT)\b", text) and not re.search(r"\bPASS\b", text):
         urteil = "fail"
     elif re.search(r"\bPASS\b", text) or status.startswith("geliefert"):
         urteil = "pass"
-    lern = re.search(r"Lernauswertung[^:]*:\s*(.+)", text)
     return {"task": task, "pfad": pfad, "zeit": zeit(kopf.group(1)) if kopf else os.path.getmtime(pfad),
             "rolle": kopf.group(2).strip() if kopf else None, "konto": kopf.group(3).strip() if kopf else None,
-            "status": status, "urteil": urteil, "lernauswertung": lern.group(1).strip()[:300] if lern else ""}
+            "status": status, "urteil": urteil, "lernauswertung": _lernauswertung(text), "text": text[:20000]}
 
 
 def _git_commits(ordner, zweig):
@@ -276,13 +380,14 @@ def _git_commits(ordner, zweig):
 
 
 def lies_projekt(steuer, mit_git=True):
-    """Alle Nachweise eines Steuerordners, roh und tolerant gelesen."""
+    """Alle Nachweise eines Steuerordners, tolerant und als Strom gelesen (große Ereignisdateien, Rauschen wird
+    übersprungen). Ohne Git liest die Auswertung nichts außerhalb des Projektordners (Kopien echter Projekte)."""
     steuer = os.path.realpath(os.path.expanduser(steuer))
     b = os.path.join(steuer, "bruecke")
     team = lies_json(os.path.join(b, "team.json")) or {}
     mitglieder = team.get("mitglieder") if isinstance(team.get("mitglieder"), dict) else {}
     projekt = team.get("projekt") or re.sub(r"-control$", "", os.path.basename(steuer))
-    ereignisse = sorted((e for e in jsonl(os.path.join(b, "ereignisse.jsonl")) if zeit(e.get("zeit")) is not None),
+    ereignisse = sorted((e for e in jsonl(os.path.join(b, "ereignisse.jsonl"), ohne_arten=RAUSCHEN) if zeit(e.get("zeit")) is not None),
                         key=lambda e: zeit(e["zeit"]))
     antworten = []
     for p in glob.glob(os.path.join(b, "antworten", "*.json")):
@@ -315,18 +420,24 @@ def lies_projekt(steuer, mit_git=True):
         if e.get("art") == "commit" and e.get("name"):
             for n in str(e["name"]).split("/"):
                 commits.setdefault(n, []).append(zeit(e["zeit"]))
-    repo_claude = ""
-    for m in mitglieder.values():
-        if ART_AUS.get(m.get("rolle")) in ("orchestrator", "pruefer") and m.get("ordner"):
-            repo_claude = os.path.join(m["ordner"], "CLAUDE.md")
-            break
-    if not repo_claude:
-        repo_claude = os.path.join(os.path.dirname(steuer), projekt, "CLAUDE.md")
-    decisions = lies_text(os.path.join(steuer, "decisions.md"))
+    # Geltende Grenze: CLAUDE.md im Projektordner neben dem Steuerordner; Pfade der Rollen nur mit Git (echte Umgebung)
+    repo_claude = os.path.join(os.path.dirname(steuer), projekt, "CLAUDE.md")
+    if mit_git and not os.path.exists(repo_claude):
+        for m in mitglieder.values():
+            if ART_AUS.get(m.get("rolle")) in ("orchestrator", "pruefer") and m.get("ordner"):
+                repo_claude = os.path.join(m["ordner"], "CLAUDE.md")
+                break
+    reg = lies_json(os.path.join(steuer, "tasks.json")) or {}
+    tasks, gesehen = [], set()
+    for t in (reg.get("tasks") if isinstance(reg, dict) and isinstance(reg.get("tasks"), list) else []):
+        tid = str((t or {}).get("task_id") or (t or {}).get("id") or "") if isinstance(t, dict) else ""
+        if tid and tid not in gesehen:  # doppelte Einträge: der erste zählt (wie das Auftragsbrett)
+            gesehen.add(tid)
+            tasks.append(dict(t, task_id=tid))
     return {
         "steuer": steuer, "projekt": projekt, "team": team, "mitglieder": mitglieder, "ereignisse": ereignisse,
         "antworten": antworten, "anfragen": anfragen, "rueckgaben": rueckgaben, "verbrauch": verbrauch, "commits": commits,
-        "register": lies_json(os.path.join(steuer, "tasks.json")) or {}, "decisions": decisions,
+        "register": {"tasks": tasks}, "decisions": lies_text(os.path.join(steuer, "decisions.md")),
         "funk": len(glob.glob(os.path.join(steuer, "funk-ausgang", "*.json"))) + len(glob.glob(os.path.join(steuer, "funk-ausgang", "*", "*.json"))),
         "grenze": grenze_aus_regeln(lies_text(repo_claude)),
         "lernen_start": lies_json(os.path.join(steuer, "lernen-start.json")) or {},
@@ -339,8 +450,9 @@ def _rollen(d):
     out = {}
     for name, m in d["mitglieder"].items():
         konto = m.get("konto") or "konto1"
+        modell = m.get("modell") or "standard"
         out[name] = {"name": name, "art": ART_AUS.get(m.get("rolle"), "worker"), "konto": konto,
-                     "anbieter": ANBIETER.get(konto, konto), "modell": (m.get("modell") or "standard")}
+                     "anbieter": anbieter_von(konto, modell), "modell": modell}
     return out
 
 
@@ -355,10 +467,8 @@ def _art_von(rollen, name):
 
 
 def _register(d):
-    tasks = d["register"].get("tasks") if isinstance(d["register"], dict) else None
-    tasks = tasks if isinstance(tasks, list) else []
-    fertig = sum(1 for t in tasks if isinstance(t, dict) and FERTIG.match(str(t.get("status", "")).strip()))
-    return {"gesamt": len(tasks), "fertig": fertig}
+    tasks = d["register"]["tasks"]
+    return {"gesamt": len(tasks), "fertig": sum(1 for t in tasks if fertig_aus(t.get("status")))}
 
 
 def _auftraege(d, rollen):
@@ -370,7 +480,7 @@ def _auftraege(d, rollen):
         t0, t1, er = zeit(a.get("zeit_start")), zeit(a.get("zeit_ende")), zeit(anf.get("erstellt"))
         out.append({"id": a["id"], "an": a["an"], "art": rollen.get(a["an"], {}).get("art", "worker"), "task": a.get("task_id"),
                     "status": a.get("status"), "ok": bool(a.get("ok")), "rueckgabe": bool(a.get("rueckgabe")),
-                    "fehler": a.get("fehler"), "start": t0, "ende": t1,
+                    "fehler": a.get("fehler"), "start": t0, "ende": t1, "text": anf.get("text") or "",
                     "dauer_min": round((t1 - t0) / 60, 1) if t0 and t1 else None,
                     "warte_min": round((t0 - er) / 60, 1) if t0 and er and t0 >= er else None,
                     "text_len": len(anf.get("text") or "")})
@@ -397,40 +507,50 @@ def _zeitanteile(d, von, bis):
     return out
 
 
+def _gleiches_fenster(r1, r2):
+    if r1 is None and r2 is None:
+        return True
+    return isinstance(r1, (int, float)) and isinstance(r2, (int, float)) and abs(r1 - r2) < 600
+
+
 def _verbrauch(d, rollen, von, bis, grenze):
-    """Punkte im 5-h-Fenster je Konto und je meldender Rolle, Zeit über der Grenze, erschöpfte Kontingente."""
+    """Punkte im 5-h-Fenster je Konto und je meldender Rolle als Summe der Anstiege je Fenster: Ein neues Fenster
+    (anderer Reset) beginnt bei 0. Sein erster Messwert zählt ganz, wenn das Fenster im Projekt begann. Dazu Zeit über
+    der Grenze und erschöpfte Kontingente."""
     konten, je_rolle = {}, {}
     for konto, punkte in d["verbrauch"].items():
-        k = konten.setdefault(konto, {"punkte": 0.0, "zeit_ueber_grenze_min": 0.0, "erschoepft": 0, "gemessen": False})
-        vor = None
-        for i, z in enumerate(punkte):
-            t = zeit(z["zeit"])
-            if z.get("quelle") == "bildschirm":  # Antigravity: nur „erschöpft“, kein Messwert
-                if von - 3600 <= t <= bis + 3600:
-                    k["erschoepft"] += 1
+        k = konten.setdefault(konto, {"punkte": 0.0, "zeit_ueber_grenze_min": 0.0, "erschoepft": 0, "gemessen": False, "fenster": 0})
+        vor = None  # (zeit, prozent, reset, im_projekt)
+        fenster = set()
+        messbar = [z for z in punkte if z.get("quelle") != "bildschirm" and isinstance(z.get("fuenf_stunden_prozent"), (int, float))]
+        k["erschoepft"] = sum(1 for z in punkte if z.get("quelle") == "bildschirm" and von - 3600 <= zeit(z["zeit"]) <= bis + 3600)
+        for i, z in enumerate(messbar):
+            t, f = zeit(z["zeit"]), float(z["fuenf_stunden_prozent"])
+            reset = z.get("fuenf_stunden_reset") if isinstance(z.get("fuenf_stunden_reset"), (int, float)) else None
+            if t < von - 600:
+                vor = (t, f, reset, False)
                 continue
-            f = z.get("fuenf_stunden_prozent")
-            if not isinstance(f, (int, float)):
-                continue
-            if t < von - 600 or t > bis + 600:
-                vor = (t, f, z.get("fuenf_stunden_reset")) if t < von - 600 else vor
-                continue
+            if t > bis + 600:
+                break
             k["gemessen"] = True
-            reset = z.get("fuenf_stunden_reset")
-            if vor is not None:
-                gleich = (reset is None and vor[2] is None) or (
-                    isinstance(reset, (int, float)) and isinstance(vor[2], (int, float)) and abs(reset - vor[2]) < 600)
-                if gleich and f >= vor[1]:
-                    delta = f - vor[1]
-                    k["punkte"] += delta
-                    rolle = z.get("rolle") if z.get("rolle") in rollen else "sonst"
-                    je_rolle[rolle] = je_rolle.get(rolle, 0.0) + delta
-            naechst = zeit(punkte[i + 1]["zeit"]) if i + 1 < len(punkte) else bis
-            if f >= grenze and naechst and naechst > t:
-                k["zeit_ueber_grenze_min"] += (min(naechst, bis) - t) / 60 if min(naechst, bis) > t else 0
-            vor = (t, f, reset)
+            if vor is not None and _gleiches_fenster(reset, vor[2]):
+                delta = max(0.0, f - vor[1])
+            else:
+                beginn = reset - 18000 if reset is not None else None
+                neu_im_projekt = (vor is not None and vor[3]) or (beginn is not None and beginn >= von)
+                delta = f if neu_im_projekt else 0.0
+            if delta:
+                k["punkte"] += delta
+                rolle = z.get("rolle") if z.get("rolle") in rollen else "sonst"
+                je_rolle[rolle] = je_rolle.get(rolle, 0.0) + delta
+            fenster.add(round(reset / 600) if reset is not None else None)
+            naechst = zeit(messbar[i + 1]["zeit"]) if i + 1 < len(messbar) else bis
+            if f >= grenze and min(naechst, bis) > t:
+                k["zeit_ueber_grenze_min"] += (min(naechst, bis) - t) / 60
+            vor = (t, f, reset, True)
         k["punkte"] = round(k["punkte"], 1)
         k["zeit_ueber_grenze_min"] = round(k["zeit_ueber_grenze_min"], 1)
+        k["fenster"] = len(fenster)
     return konten, {r: round(p, 1) for r, p in je_rolle.items()}
 
 
@@ -447,6 +567,14 @@ def _stand_vor(d, konto, t):
     return best
 
 
+def _register_texte(d):
+    """Alle Freitexte des Registers und der Entscheidungen (für Hinweise wie „worker-3 nicht erreichbar“)."""
+    texte = [d["decisions"]]
+    for t in d["register"]["tasks"]:
+        texte += [str(v) for v in t.values() if isinstance(v, str)]
+    return "\n".join(texte)
+
+
 def kennzahlen(d):
     rollen = _rollen(d)
     auf = _auftraege(d, rollen)
@@ -457,30 +585,51 @@ def kennzahlen(d):
     aktiv_von = min(t_auf) if t_auf else von
     aktiv_bis = max(t_auf) if t_auf else bis
     team_start = zeit(d["team"].get("erstellt")) or von
-    laufzeit_h = round((bis - min(von, team_start or von)) / 3600, 2) if von and bis else 0.0
-    aktiv_h = round((aktiv_bis - aktiv_von) / 3600, 2) if aktiv_von and aktiv_bis else 0.0
+    projekt_von = min(von, team_start or von) if von else 0
+    laufzeit_h = round((bis - projekt_von) / 3600, 2) if von and bis else 0.0
+    aktiv_h = round((aktiv_bis - aktiv_von) / 3600, 2) if auf and aktiv_von and aktiv_bis else 0.0
     grenze = d["grenze"]["fuenf"]
 
-    # Nacharbeit: Runden je Auftrag beim Worker und Prüfurteile (FAIL zählt für den Worker des Auftrags)
+    # Lieferungen je ursprünglichem Auftrag (T-07 und T-07-N1 sind derselbe Auftrag in zwei Runden)
     worker_auf = [a for a in auf if a["art"] == "worker"]
+    dev_ids = sorted({a["task"] for a in worker_auf if a["task"]})
     lieferer = {}
     for a in worker_auf:
         if a["ok"]:
-            lieferer.setdefault(a["task"], []).append(a)
+            lieferer.setdefault(basis(a["task"]), []).append(a)
+    tasks_geliefert = set(lieferer)
+    runden = {b: len(v) - 1 for b, v in lieferer.items()}
+    nacharbeit_grund = {}
+
+    def nach(b, grund):
+        if b in tasks_geliefert:
+            nacharbeit_grund.setdefault(b, set()).add(grund)
+    for b, v in lieferer.items():
+        if runden[b] > 0:
+            nach(b, "mehrere Lieferungen")
+        if any(_NACHARBEIT_ID.search(str(a["task"])) for a in v):
+            nach(b, "Nacharbeitsauftrag")
     fails = {}
-    for r in d["rueckgaben"]:
+    for r in d["rueckgaben"]:  # Prüfurteile gelten für die geprüften Aufträge
         art, _ = _art_von(rollen, r["rolle"])
         if art in ("pruefer", "tester") and r["urteil"] == "fail":
-            fails[r["task"]] = fails.get(r["task"], 0) + 1
-    runden = {t: len(v) - 1 for t, v in lieferer.items()}
-    tasks_geliefert = set(lieferer)
-    tasks_nacharbeit = {t for t in tasks_geliefert if runden.get(t, 0) > 0 or fails.get(t, 0) > 0}
+            for b in bezug(r["task"], r["text"], dev_ids):
+                fails[b] = fails.get(b, 0) + 1
+                nach(b, "Prüfung FAIL")
+    for a in auf:  # zweite Prüfrunde (PR-T-01-R2)
+        if a["art"] in ("pruefer", "tester") and re.search(r"-R[2-9]\d*$", str(a["task"])):
+            for b in bezug(a["task"], a["text"], dev_ids):
+                nach(b, "zweite Prüfrunde")
+    for t in d["register"]["tasks"]:
+        if nacharbeit_aus(t.get("status")) or (isinstance(t.get("fail_runden"), (int, float)) and t["fail_runden"] > 0):
+            nach(basis(t["task_id"]), "Register")
+    tasks_nacharbeit = set(nacharbeit_grund)
 
-    # Zeitanteile und Leerlauf (aktiver Zeitraum), Arbeitszeit für den Verbrauch (ganzes Projekt)
+    # Zeitanteile (aktiver Zeitraum) und Arbeitszeit für den Verbrauch (ganzes Projekt)
     sek = _zeitanteile(d, aktiv_von, aktiv_bis)
-    projekt_von = min(von, team_start or von) if von else 0
     sek_gesamt = _zeitanteile(d, projekt_von, bis)
     konten, punkte_rolle = _verbrauch(d, rollen, projekt_von, bis or 0, grenze)
+    reg_text = _register_texte(d)
 
     rollen_out = {}
     for name, r in rollen.items():
@@ -492,18 +641,44 @@ def kennzahlen(d):
         for x, y in zip(ra, ra[1:]):
             if x["ende"] and y["start"] and y["start"] > x["ende"]:
                 luecken.append(round((y["start"] - x["ende"]) / 60, 1))
-        meine_tasks = {a["task"] for a in ra if a["ok"]} if r["art"] == "worker" else set()
-        p = punkte_rolle.get(name)
-        # Verbrauch zählt nur je Arbeitsstunde: Zustand „arbeitet“, sonst die Dauer der eigenen Zustellungen
-        arbeit_s = sek_gesamt.get(name, {}).get("arbeitet", 0) or sum((a["ende"] - a["start"]) for a in ra if a["start"] and a["ende"])
+        meine_tasks = {basis(a["task"]) for a in ra if a["ok"]} if r["art"] == "worker" else set()
+        # Antigravity und Gemini haben keinen Messer: ihr Verbrauch zählt nie für eine Kalibrierung
+        p = None if r["konto"] in ("agy", "gemini") else punkte_rolle.get(name)
+        arbeit_zustand = sek_gesamt.get(name, {}).get("arbeitet", 0)
+        arbeit_s = arbeit_zustand or sum((a["ende"] - a["start"]) for a in ra if a["start"] and a["ende"])
         arbeit_h = round(arbeit_s / 3600, 2)
+        # Störungen: nicht erreichbar, Kontingent erschöpft, viele Zustellungen ohne Rückgabe. Eine gestörte Rolle
+        # ist nicht „zu viel“: Sie zählt nicht für den Leerlauf, Empfehlung ist „Ursache beheben“.
+        gestoert = []
+        haenger = sum(1 for a in ra if a["fehler"] == "agent_prompt_stalled" or a["status"] == "nicht-erreichbar")
+        if haenger:
+            gestoert.append(f"{haenger} Zustellung{'en' if haenger != 1 else ''} kam{'en' if haenger != 1 else ''} nicht an (nicht erreichbar)")
+        if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])[^.;\n]{{0,30}}nicht\s+erreichbar", reg_text, re.I):
+            gestoert.append("im Register als nicht erreichbar vermerkt")
+        if (anteile.get("unerreichbar") or 0) > 0:
+            gestoert.append("zeitweise nicht erreichbar")
+        if (anteile.get("kontingent") or 0) > 0 or any(a["status"] == "blockiert" for a in ra):
+            gestoert.append("Kontingent erschöpft")
+        ohne = sum(1 for a in ra if not a["ok"])
+        if len(ra) >= 2 and ohne / len(ra) >= 0.5 and not haenger:
+            gestoert.append(f"{ohne} von {len(ra)} Zustellungen ohne Rückgabe")
         rollen_out[name] = dict(r, auftraege=len(ra), geliefert=sum(1 for a in ra if a["ok"]),
                                 ohne_rueckgabe=sum(1 for a in ra if not a["ok"] and a["status"] not in ("blockiert", "nicht-erreichbar")),
                                 runden=sum(runden.get(t, 0) for t in meine_tasks), fail=sum(fails.get(t, 0) for t in meine_tasks),
                                 tasks=len(meine_tasks), tasks_nacharbeit=len(meine_tasks & tasks_nacharbeit),
                                 dauer_median_min=median(a["dauer_min"] for a in ra if a["ok"]),
-                                warten_bis_naechster_min=median(luecken), anteile=anteile,
-                                punkte=p, arbeit_h=arbeit_h, pro_stunde=round(p / arbeit_h, 2) if p is not None and arbeit_h >= 0.1 else None)
+                                warten_bis_naechster_min=median(luecken), anteile=anteile, arbeit_zustand_h=round(arbeit_zustand / 3600, 2),
+                                punkte=p, arbeit_h=arbeit_h, pro_stunde=round(p / arbeit_h, 2) if p is not None and arbeit_h >= 0.1 else None,
+                                gestoert=gestoert)
+
+    # Datenqualität: Lieferungen ohne jeden Zustand „arbeitet“ heißen, dass die Zustandsdaten nicht zu den Zustellungen passen
+    dq = []
+    if auf and not any(e.get("art") == "zustand" for e in ev):
+        dq.append("keine Zustandswechsel der Brücke zu den Zustellungen")
+    for name, r in rollen_out.items():
+        if r["geliefert"] and r["arbeit_zustand_h"] == 0 and any(e.get("art") == "zustand" for e in ev):
+            dq.append(f"{name}: {r['geliefert']} Lieferungen, aber nie im Zustand „arbeitet“")
+    datenqualitaet = {"ok": not dq, "gruende": dq}
 
     # Modelle: je Anbieter, Modell und Rollenart
     modelle = {}
@@ -525,17 +700,29 @@ def kennzahlen(d):
         m["punkte"] = round(m["punkte"], 1)
         m["arbeit_h"] = round(m["arbeit_h"], 2)
 
-    # Fließband: geliefert -> Prüfauftrag
-    pruef_warten = []
-    for t, liste in lieferer.items():
-        ende = max(a["ende"] or 0 for a in liste)
-        folgen = [a["start"] for a in auf if a["art"] in ("pruefer", "tester") and a["start"] and a["start"] >= ende - 60
-                  and (a["task"] == t or str(a["task"]).startswith(f"{t}-") or str(a["task"]).startswith(f"{t}."))]
+    # Prüfungen je Anbieterpaar (Regel 19) und Fließband: geliefert -> Prüfauftrag
+    pruef_auf = [a for a in auf if a["art"] in ("pruefer", "tester")]
+    paare, r19, pruef_warten = {}, 0, []
+    for a in pruef_auf:
+        if a["art"] != "pruefer":
+            continue
+        for b in bezug(a["task"], a["text"], dev_ids):
+            vorher = [w for w in lieferer.get(b, []) if w["start"] and a["start"] and w["start"] <= a["start"]] or lieferer.get(b, [])
+            if not vorher:
+                continue
+            dev = rollen[vorher[-1]["an"]]["anbieter"]
+            schluessel = f"{dev}→{rollen[a['an']]['anbieter']}"
+            paare[schluessel] = paare.get(schluessel, 0) + 1
+            if dev == rollen[a["an"]]["anbieter"]:
+                r19 += 1
+    for b, liste in lieferer.items():
+        ende = max(x["ende"] or 0 for x in liste)
+        folgen = [a["start"] for a in pruef_auf if a["start"] and a["start"] >= ende - 60 and b in bezug(a["task"], a["text"], dev_ids)]
         if folgen:
             pruef_warten.append(round((min(folgen) - ende) / 60, 1))
-    # Leerlauf nur mit Lieferungen: ohne Aufträge sagt Warten nichts über die Zahl der Worker
+    # Leerlauf nur mit Lieferungen und nur von ungestörten Workern: Warten einer gestörten Rolle ist kein Überangebot
     worker_leerlauf = [r["anteile"].get("wartet", 0.0) for r in rollen_out.values()
-                       if r["art"] == "worker" and r["anteile"]] if worker_auf and any(a["ok"] for a in worker_auf) else []
+                       if r["art"] == "worker" and r["anteile"] and not r["gestoert"]] if any(a["ok"] for a in worker_auf) else []
 
     # Regeln
     r16 = 0
@@ -544,13 +731,6 @@ def kennzahlen(d):
             f = _stand_vor(d, rollen[e["an"]]["konto"], zeit(e["zeit"]))
             if f is not None and f >= grenze:
                 r16 += 1
-    r19 = 0
-    for a in auf:
-        if a["art"] == "pruefer":
-            vorher = [w for w in worker_auf if w["start"] and a["start"] and w["start"] <= a["start"]
-                      and (w["task"] == a["task"] or str(a["task"]).startswith(f"{w['task']}-"))]
-            if vorher and rollen[vorher[-1]["an"]]["anbieter"] == rollen[a["an"]]["anbieter"]:
-                r19 += 1
     r18 = None
     if any(n in d["commits"] for n, r in rollen.items() if r["art"] == "worker"):
         r18 = 0
@@ -563,7 +743,7 @@ def kennzahlen(d):
     schnitt = []
     for name_g, lo, hi in (("kurz", 0, 1200), ("mittel", 1200, 3000), ("lang", 3000, 10 ** 9)):
         g = [a for a in worker_auf if a["ok"] and lo <= a["text_len"] < hi]
-        ts = {a["task"] for a in g}
+        ts = {basis(a["task"]) for a in g}
         if g:
             schnitt.append({"groesse": name_g, "auftraege": len(g), "nacharbeit_quote": anteil(len(ts & tasks_nacharbeit), len(ts)),
                             "dauer_median_min": median(a["dauer_min"] for a in g)})
@@ -572,13 +752,14 @@ def kennzahlen(d):
     for m in re.finditer(r"\bD-\d+\s*\(Stufe\s*(\d)\)", d["decisions"]):
         stufen[m.group(1)] = stufen.get(m.group(1), 0) + 1
     lern = [r["lernauswertung"] for r in d["rueckgaben"] if r["lernauswertung"]]
+    gemessen = any(k["gemessen"] for k in konten.values())
     punkte_gesamt = round(sum(k["punkte"] for k in konten.values()), 1)
     geliefert = sum(1 for a in auf if a["ok"])
     summe = {
         "auftraege": len(auf), "geliefert": geliefert,
-        "ohne_rueckgabe": sum(1 for a in auf if not a["ok"] and a["status"] not in ("blockiert", "nicht-erreichbar") and a["fehler"] != "ziel_blockiert"),
+        "ohne_rueckgabe": sum(1 for a in auf if not a["ok"] and a["status"] not in ("blockiert", "nicht-erreichbar") and a["fehler"] not in ("ziel_blockiert", "agent_prompt_stalled")),
         "blockiert_kontingent": sum(1 for a in auf if a["status"] == "blockiert"),
-        "nicht_erreichbar": sum(1 for a in auf if a["status"] == "nicht-erreichbar"),
+        "nicht_erreichbar": sum(1 for a in auf if a["status"] == "nicht-erreichbar" or a["fehler"] == "agent_prompt_stalled"),
         "ziel_blockiert": sum(1 for a in auf if a["fehler"] == "ziel_blockiert"),
         "abgelehnt": sum(1 for a in d["antworten"] if a.get("status") == "abgelehnt"),
         "tasks_geliefert": len(tasks_geliefert), "tasks_nacharbeit": len(tasks_nacharbeit),
@@ -589,19 +770,20 @@ def kennzahlen(d):
         "schlange_median_min": median(a["warte_min"] for a in auf),
         "leerlauf_worker": round(sum(worker_leerlauf) / len(worker_leerlauf), 3) if worker_leerlauf else None,
         "fliessband_pruef_median_min": median(pruef_warten),
-        "fliessband_naechster_median_min": median(r["warten_bis_naechster_min"] for r in rollen_out.values() if r["art"] == "worker"),
-        "punkte_gesamt": punkte_gesamt if any(k["gemessen"] for k in konten.values()) else None,
-        "punkte_je_auftrag": round(punkte_gesamt / geliefert, 2) if geliefert and any(k["gemessen"] for k in konten.values()) else None,
+        "fliessband_naechster_median_min": median(r["warten_bis_naechster_min"] for r in rollen_out.values() if r["art"] == "worker" and not r["gestoert"]),
+        "punkte_gesamt": punkte_gesamt if gemessen else None,
+        "punkte_je_auftrag": round(punkte_gesamt / geliefert, 2) if geliefert and gemessen else None,
         "register": _register(d),
     }
     return {
         "zeitraum": {"von": iso(von), "bis": iso(bis), "aktiv_von": iso(aktiv_von), "aktiv_bis": iso(aktiv_bis),
                      "team_start": iso(team_start), "laufzeit_h": laufzeit_h, "aktiv_h": aktiv_h},
-        "grenze": d["grenze"], "summe": summe, "rollen": rollen_out,
+        "grenze": d["grenze"], "summe": summe, "rollen": rollen_out, "datenqualitaet": datenqualitaet,
+        "nacharbeit": {b: sorted(g) for b, g in sorted(nacharbeit_grund.items())},
         "modelle": sorted(modelle.values(), key=lambda m: (m["art"], m["anbieter"], m["modell"])),
         "konten": konten, "regeln": {"r16_auftrag_ueber_grenze": r16, "r18_rueckgabe_ohne_commit": r18,
                                      "r19_gleicher_anbieter": r19, "r012_ziel_blockiert": summe["ziel_blockiert"]},
-        "schnitt": schnitt, "eskalationen": {"funk": d["funk"], "entscheidungen": stufen},
+        "pruef_paare": paare, "schnitt": schnitt, "eskalationen": {"funk": d["funk"], "entscheidungen": stufen},
         "lernauswertungen": lern[:12],
     }
 
@@ -662,6 +844,14 @@ def rollen_zahl(kz):
     return {a: sum(1 for r in kz["rollen"].values() if r["art"] == a) for a in ROLLEN_ARTEN}
 
 
+def _worker_neu_nummerieren(zuordnung):
+    """Worker-Schlüssel lückenlos halten (worker-1, worker-3 -> worker-1, worker-2), wie die Instanzen im Leitstand."""
+    alt = sorted((k for k in zuordnung if k.startswith("worker-")), key=lambda k: int(k.split("-")[1]) if k.split("-")[1].isdigit() else 99)
+    werte = [zuordnung.pop(k) for k in alt]
+    for i, w in enumerate(werte, 1):
+        zuordnung[f"worker-{i}"] = w
+
+
 def empfehlungen(kz, ohne=()):
     """Empfehlungen mit Stufe und Belegen sowie der Teamvorschlag für das nächste Projekt.
     `ohne`: Kennungen von Empfehlungen, die Nils verworfen hat; ihr Anteil am Teamvorschlag entfällt."""
@@ -672,8 +862,10 @@ def empfehlungen(kz, ohne=()):
     vorschlag = {"rollen": dict(zahl_art), "zuordnung": {k: dict(v) for k, v in inst.items()}, "begruendung": []}
     worker = [r for r in rollen.values() if r["art"] == "worker"]
     worker_auftraege = sum(r["auftraege"] for r in worker)
-    # Unter MIN_AUFTRAEGE Lieferungen gibt es zur Besetzung nur Beobachtungen: Sie wirken nie und heißen nie „übernimmt Fat Man“
-    genug = (s.get("geliefert") or 0) >= MIN_AUFTRAEGE
+    # Unter MIN_AUFTRAEGE Lieferungen oder mit unplausibler Datenlage gibt es zur Besetzung nur Beobachtungen:
+    # Sie wirken nie und heißen nie „übernimmt Fat Man“ (Datenqualitäts-Sperre für Stufe 1)
+    dq = kz.get("datenqualitaet") or {"ok": True, "gruende": []}
+    genug = (s.get("geliefert") or 0) >= MIN_AUFTRAEGE and dq["ok"]
 
     def neu(eid, art, stufe, titel, text, belege, sicher=True, ziel=None, kandidat=None):
         if art == "start" and not genug:
@@ -696,17 +888,38 @@ def empfehlungen(kz, ohne=()):
     frei = [k for k, v in kz["konten"].items() if k not in voll and v["gemessen"]]
     team_konten = {r["konto"] for r in rollen.values()}
     frei_im_team = [k for k in frei if k in team_konten] or frei
-    # Anzahl Worker: Leerlauf gegen Warteschlange
+    # Gestörte Rollen (nicht erreichbar, Kontingent, Zustellungen ohne Rückgabe) sind nicht „zu viel“: Ursache beheben
+    for name, r in rollen.items():
+        if r.get("gestoert"):
+            neu(f"stoerung-{name}", "hinweis", 0, f"{name}: Ursache beheben, nicht streichen",
+                f"{name} ({KONTO_NAMEN.get(r['konto'], r['konto'])}, {r['modell']}): {'; '.join(r['gestoert'])}. Das Warten dieser Rolle zählt "
+                "nicht als Leerlauf. Vor dem nächsten Start die Ursache beheben (Anmeldung, Kontingent, Ansicht im Fenster der Rolle).",
+                {"gestoert": r["gestoert"]})
+    # Anzahl Worker: Leerlauf gegen Warteschlange. Nie den einzigen Worker eines Anbieters streichen (Regel 19), nie einen gestörten.
     leer = s["leerlauf_worker"]
     sicher = worker_auftraege >= 4
-    if worker and leer is not None and leer > LEERLAUF_HOCH and len(worker) > 1:
-        text = (f"Die Worker warteten im Schnitt {prozent(leer)} der aktiven Zeit ohne Auftrag. "
-                f"Mit {len(worker) - 1} Worker{'n' if len(worker) - 1 != 1 else ''} wäre das Team kaum langsamer und spart Kontingent.")
-        neu("worker-weniger", "start", 1, f"Ein Worker weniger ({len(worker) - 1} statt {len(worker)})", text,
-            {"leerlauf_worker": leer, "worker_auftraege": worker_auftraege}, sicher, {"kennzahl": "leerlauf_worker", "richtung": "sinken"})
+    gesund = [r for r in worker if not r.get("gestoert")]
+    pruefer_anbieter = next((r["anbieter"] for r in rollen.values() if r["art"] == "pruefer"), None)
+
+    def bleibt_unabhaengig(weg):
+        """Regel 19: Gab es einen Worker bei einem anderen Anbieter als der Prüfer, muss nach dem Streichen einer bleiben.
+        Ohne Prüfer bleibt jeder Anbieter der Worker im Team."""
+        rest = [r for r in worker if r["name"] != weg["name"]]
+        if pruefer_anbieter:
+            vorher = any(r["anbieter"] != pruefer_anbieter for r in worker)
+            return not vorher or any(r["anbieter"] != pruefer_anbieter for r in rest)
+        return {r["anbieter"] for r in rest} == {r["anbieter"] for r in worker}
+    streichbar = sorted((r for r in gesund if bleibt_unabhaengig(r)),
+                        key=lambda r: (-(r["anteile"].get("wartet") or 0), -int(r["name"].split("-")[-1]) if r["name"].split("-")[-1].isdigit() else 0))
+    if worker and leer is not None and leer > LEERLAUF_HOCH and len(gesund) > 1 and streichbar:
+        weg = streichbar[0]["name"]
+        text = (f"Die ungestörten Worker warteten im Schnitt {prozent(leer)} der aktiven Zeit ohne Auftrag. "
+                f"Ohne {weg} wäre das Team kaum langsamer und spart Kontingent. Die unabhängige Prüfung bleibt möglich (Regel 19).")
+        neu("worker-weniger", "start", 1, f"Ein Worker weniger ({len(worker) - 1} statt {len(worker)}, ohne {weg})", text,
+            {"leerlauf_worker": leer, "worker_auftraege": worker_auftraege, "weg": weg}, sicher, {"kennzahl": "leerlauf_worker", "richtung": "sinken"})
         if anwenden("worker-weniger", sicher):
             vorschlag["rollen"]["worker"] = len(worker) - 1
-            vorschlag["zuordnung"].pop(f"worker-{len(worker)}", None)
+            vorschlag["zuordnung"].pop(weg, None)
             vorschlag["begruendung"].append(text)
     elif worker and (s["schlange_median_min"] or 0) > SCHLANGE_MIN and (leer is None or leer < LEERLAUF_NIEDRIG) and not voll and len(worker) < 4:
         n = len(worker) + 1
@@ -780,6 +993,8 @@ def empfehlungen(kz, ohne=()):
             text = f"Der Prüfer arbeitete beim selben Anbieter wie {'die Worker' if len(worker) > 1 else 'der Worker'} ({p['anbieter']}). "
             if anders:
                 text += f"Nächstes Mal den Prüfer auf {KONTO_NAMEN.get(anders['konto'], anders['konto'])} legen (Regel 19)."
+                if anders.get("gestoert"):
+                    text += f" {KONTO_NAMEN.get(anders['konto'], anders['konto'])} war in diesem Projekt gestört ({anders['gestoert'][0]}): vorher die Ursache beheben."
                 neu("pruefer-anbieter", "start", 1, "Prüfer beim anderen Anbieter", text,
                     {"r19_gleicher_anbieter": kz["regeln"]["r19_gleicher_anbieter"]}, True, {"kennzahl": "r19_gleicher_anbieter", "richtung": "sinken"})
                 if anwenden("pruefer-anbieter"):
@@ -835,10 +1050,14 @@ def empfehlungen(kz, ohne=()):
             f"{kz['regeln']['r16_auftrag_ueber_grenze']} Auftrag/Aufträge gingen an ein Konto über {zahl(kz['grenze']['fuenf'], 0)} % ({kz['grenze']['regel']}).",
             {"r16": kz["regeln"]["r16_auftrag_ueber_grenze"]})
 
+    _worker_neu_nummerieren(vorschlag["zuordnung"])  # erst am Ende: die Empfehlungen oben arbeiten mit den alten Namen
     for e in out:  # was nicht in den Vorschlag einging, steht dort auch
         if e["art"] == "start" and (e["sicherheit"] == "beobachtung" or e.get("verworfen")):
             vorschlag["begruendung"].append(f"Nicht übernommen: {e['titel']} ({'von dir verworfen' if e.get('verworfen') else 'Beobachtung, noch zu wenige Daten'}).")
-    if not genug:
+    if not dq["ok"]:
+        vorschlag["begruendung"].insert(0, f"Datenlage unplausibel ({'; '.join(dq['gruende'])}): Fat Man übernimmt daraus nichts "
+                                           "automatisch, der Vorschlag bleibt beim bisherigen Team.")
+    elif not genug:
         vorschlag["begruendung"].insert(0, f"Nur {s.get('geliefert') or 0} Lieferung{'' if (s.get('geliefert') or 0) == 1 else 'en'} mit Rückgabe: "
                                            "zu wenig, um die Besetzung zu beurteilen. Der Vorschlag bleibt beim bisherigen Team.")
     gleich = vorschlag["rollen"] == zahl_art and vorschlag["zuordnung"] == inst
@@ -871,9 +1090,19 @@ def bericht_md(a):
              f"{aktiv}). Register: {s['register']['fertig']} von {s['register']['gesamt']} fertig. "
              f"Grenze: {zahl(a['grenze']['fuenf'], 0)} % ({a['grenze']['regel']}).")
     z.append("")
+    dq = a.get("datenqualitaet") or {"ok": True, "gruende": []}
+    if not dq["ok"]:
+        z.append("**Datenlage unplausibel:** " + "; ".join(dq["gruende"]) + ". Fat Man übernimmt aus dieser Auswertung nichts automatisch.")
+        z.append("")
     z.append("## Rollen")
-    z.append("| Rolle | Konto · Modell | Zustellungen | Aufträge mit Nacharbeit | " + " | ".join(n for _, n in ANTEIL_NAMEN) + " | Punkte/h |")
-    z.append("|---|---|---|---|" + "---|" * len(ANTEIL_NAMEN) + "---|")
+    if not a["rollen"]:
+        z.append("- Keine Rollen erfasst (team.json fehlt oder ist leer).")
+    elif not s["auftraege"]:
+        z.append("Keine Zustellungen: Die Zeitanteile gelten für den ganzen Zeitraum.")
+        z.append("")
+    if a["rollen"]:
+        z.append("| Rolle | Konto · Modell | Zustellungen | Aufträge mit Nacharbeit | " + " | ".join(n for _, n in ANTEIL_NAMEN) + " | Punkte/h |")
+        z.append("|---|---|---|---|" + "---|" * len(ANTEIL_NAMEN) + "---|")
     for name, r in a["rollen"].items():
         z.append(f"| {name} | {KONTO_NAMEN.get(r['konto'], r['konto'])} · {r['modell']} | {r['auftraege']} | "
                  f"{r['tasks_nacharbeit'] if r['art'] == 'worker' else '–'} | "
@@ -898,7 +1127,8 @@ def bericht_md(a):
     r = a["regeln"]
     z.append(f"- Regel 16 (Auftrag an Konto über der Grenze): {r['r16_auftrag_ueber_grenze']}")
     z.append(f"- Regel 18 (Rückgabe ohne Commit): {'nicht prüfbar' if r['r18_rueckgabe_ohne_commit'] is None else r['r18_rueckgabe_ohne_commit']}")
-    z.append(f"- Regel 19 (Prüfung beim selben Anbieter): {r['r19_gleicher_anbieter']}")
+    paare = ", ".join(f"{k} {v}" for k, v in sorted((a.get("pruef_paare") or {}).items())) or "keine zugeordnet"
+    z.append(f"- Regel 19 (Prüfung beim selben Anbieter): {r['r19_gleicher_anbieter']} (Prüfungen je Anbieterpaar Entwickler→Prüfer: {paare})")
     z.append(f"- R-012 (Zustellung in einen Dialog): {r['r012_ziel_blockiert']}")
     stufen = ", ".join(f"Stufe {k}: {v}" for k, v in sorted(a["eskalationen"]["entscheidungen"].items())) or "keine"
     z.append(f"- Eskalationen: {a['eskalationen']['funk']} Funk-Meldungen, Entscheidungen {stufen}")
@@ -979,6 +1209,9 @@ def _kalibrieren(ordner, a):
     aus = {"genutzt": {}, "verworfen": {}}
     if (a["summe"].get("geliefert") or 0) < MIN_AUFTRAEGE:
         aus["grund"] = f"weniger als {MIN_AUFTRAEGE} Lieferungen, keine Kalibrierung"
+        return aus
+    if not (a.get("datenqualitaet") or {"ok": True})["ok"]:
+        aus["grund"] = "Datenlage unplausibel, keine Kalibrierung"
         return aus
     neu_werte = {}
     for m in a["modelle"]:
@@ -1397,7 +1630,7 @@ def fruehwarnungen(steuer, jetzt=None, wartend=None, grenze=None):
     d = lies_projekt(steuer, mit_git=False)
     rollen = _rollen(d)
     reg = d["register"].get("tasks") if isinstance(d["register"], dict) else None
-    offen = [t for t in (reg if isinstance(reg, list) else []) if isinstance(t, dict) and not FERTIG.match(str(t.get("status", "")).strip())]
+    offen = [t for t in (reg if isinstance(reg, list) else []) if isinstance(t, dict) and not fertig_aus(t.get("status"))]
     out = []
     # Leerlauf: Worker wartet seit mehr als 30 min, obwohl im Register Aufträge offen sind und nichts für ihn in der Schlange liegt
     letzte = {}
@@ -1441,6 +1674,6 @@ def register_fertig(steuer):
     reg = lies_json(os.path.join(steuer, "tasks.json")) or {}
     tasks = reg.get("tasks") if isinstance(reg, dict) else None
     tasks = [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
-    if not tasks or not all(FERTIG.match(str(t.get("status", "")).strip()) for t in tasks):
+    if not tasks or not all(fertig_aus(t.get("status")) for t in tasks):
         return False, None
     return True, "|".join(sorted(f"{t.get('task_id') or t.get('id')}={t.get('status')}" for t in tasks))

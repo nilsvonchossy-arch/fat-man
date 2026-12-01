@@ -122,7 +122,7 @@ describe('Datenquellen und Weg zu fm-auswertung.py', () => {
 
   it('Knopf „auswerten“ ruft fm-auswertung.py auf; Entscheidungen werden geprüft und gespeichert', mitOrdner(async (u, zustand, steuer) => {
     fs.writeFileSync(path.join(steuer, 'bruecke', 'team.json'), JSON.stringify({ projekt: 'kasse', erstellt: zeit(0), mitglieder: {
-      taskmanager: { rolle: 'taskmanager', konto: 'konto2', modell: 'sonnet' }, 'worker-1': { rolle: 'developer', konto: 'codex', modell: 'gpt-6.2-sol' },
+      taskmanager: { rolle: 'taskmanager', konto: 'konto2', modell: 'sonnet' }, 'worker-1': { rolle: 'developer', konto: 'konto2', modell: 'sonnet' }, // gleicher Anbieter wie worker-2: einer darf wegfallen (Regel 19)
       'worker-2': { rolle: 'developer', konto: 'konto2', modell: 'sonnet' } } }));
     const ev: object[] = [];
     let n = 0;

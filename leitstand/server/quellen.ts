@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { brettAus, ereignisAus, geschuetzt, GRENZE_STANDARD, grenzeAusRegeln, KONTO_NAMEN, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
-import type { Brett, Ereignis, Frage, Grenze, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung } from '../shared/typen.ts';
+import { brettAus, ereignisAus, geschuetzt, GRENZE_STANDARD, grenzeAusRegeln, istFertigStatus, KONTO_NAMEN, konto1Gesperrt, TASK_ID, verlaufAus } from '../shared/logik.ts';
+import type { Brett, Ereignis, Frage, Grenze, Konto, KontoId, KontoVerlauf, Lage, Mitglied, Projekt, Rueckgabe, RollenArt, RollenZustand, Sitzung, Stillstand } from '../shared/typen.ts';
 import { type HerdrAgent, schnappschuss } from './herdr.ts';
 
 const run = promisify(execFile);
@@ -39,9 +39,7 @@ interface TeamDatei { projekt: string; erstellt?: string; workspace_id?: string;
 interface StatusDatei { zeit?: string; mitglieder?: Record<string, { status?: string; aktiver_auftrag?: string | null; grund?: unknown; hinweis?: unknown }> }
 interface Register { tasks?: { task_id: string; titel?: string; status?: string }[] }
 
-function istFertig(status: string | undefined): boolean {
-  return /^(done|fertig|erledigt|pass|abgenommen|integriert)$/i.test(String(status || '').trim());
-}
+const istFertig = (status: string | undefined) => istFertigStatus(status);
 
 /** Datum aus team.json (z. B. 2026-11-19T14:03:00+0100) in ISO. */
 function isoZeit(t: string | undefined): string | null {
@@ -69,7 +67,8 @@ export function sitzungAus(u: Umgebung, projekt: string, agentVon: Map<string | 
   const team = liesJson<TeamDatei>(path.join(steuer, 'bruecke', 'team.json'));
   const status = liesJson<StatusDatei>(path.join(steuer, 'bruecke', 'status.json'));
   const reg = liesJson<Register>(path.join(steuer, 'tasks.json'));
-  const tasks = reg?.tasks || [];
+  // Doppelte Einträge im Register zählen einmal (der erste, wie auf dem Auftragsbrett)
+  const tasks = (reg?.tasks || []).filter((t, i, alle) => !t?.task_id || alle.findIndex((x) => x?.task_id === t.task_id) === i);
   const titel = new Map(tasks.map((t) => [t.task_id, t.titel]));
   const mitglieder: Mitglied[] = [];
   const fragen: Frage[] = [];
@@ -92,11 +91,28 @@ export function sitzungAus(u: Umgebung, projekt: string, agentVon: Map<string | 
   if (offen) fragen.push({ id: `${projekt}:entscheidungen`, projekt, von: 'taskmanager', text: 'Offene Entscheidung für dich im Steuerordner. Bis zu deiner Antwort gilt die sichere Voreinstellung.', entscheidungen: offen });
   const pinfo = pauseInfo(steuer);
   const pausiert = pinfo.pausiert;
+  const still = stillstandAus(steuer, Date.now());
+  // Hat Fat Man Nils wegen des Stillstands erinnert, wartet die Sitzung auf ihn (auch der Tray meldet das)
+  if (still?.erinnert) fragen.push({ id: `${projekt}:stillstand`, projekt, von: 'taskmanager', art: 'stillstand',
+    text: `Das Team steht seit ${uhrzeit(still.seit)} still, ${still.offen} Aufträge sind offen. Grund: ${still.grund}. Sieh im Fenster des Taskmanagers in herdr nach.` });
   let zustand: Sitzung['zustand'] = 'laeuft';
   if (mitglieder.length && mitglieder.every((x) => x.zustand === 'aus')) zustand = 'steht';
-  else if (mitglieder.some((x) => x.zustand === 'fragt' || x.zustand === 'unerreichbar')) zustand = 'wartet';
+  else if (mitglieder.some((x) => x.zustand === 'fragt' || x.zustand === 'unerreichbar') || still?.erinnert) zustand = 'wartet';
   else if (pausiert) zustand = 'pausiert';
-  return { sitzung: { projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder, grenze: projektGrenze(u, projekt) }, fragen };
+  return { sitzung: { projekt, pausiert, pauseSeit: isoZeit(pinfo.seit ?? undefined), seit: isoZeit(team?.erstellt), zustand, fertig: tasks.filter((t) => istFertig(t.status)).length, gesamt: tasks.length, team: mitglieder, grenze: projektGrenze(u, projekt), stillstand: still }, fragen };
+}
+
+const uhrzeit = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+/** Stillstand aus bruecke/weckruf.json (schreibt die Brücke alle 30 s). Älter als 10 min = Brücke läuft nicht: nichts zeigen. */
+export function stillstandAus(steuer: string, jetztMs: number): Stillstand | null {
+  const w = liesJson<{ zeit_s?: unknown; still?: unknown; seit?: unknown; grund?: unknown; naechster?: unknown; weckrufe?: unknown; erinnert?: unknown; offen?: unknown }>(path.join(steuer, 'bruecke', 'weckruf.json'));
+  const sek = (x: unknown) => (typeof x === 'number' && isFinite(x) && x > 0 ? new Date(x * 1000).toISOString() : null);
+  if (!w || w.still !== true || typeof w.zeit_s !== 'number' || jetztMs / 1000 - w.zeit_s > 600) return null;
+  const seit = sek(w.seit);
+  if (!seit) return null;
+  return { seit, grund: klartext(w.grund, 200) || 'unbekannt', naechster: sek(w.naechster), weckrufe: typeof w.weckrufe === 'number' ? w.weckrufe : 0,
+    erinnert: sek(w.erinnert), offen: typeof w.offen === 'number' ? w.offen : 0 };
 }
 
 export async function sitzungen(u: Umgebung): Promise<{ herdr: boolean; sitzungen: Sitzung[]; fragen: Frage[] }> {
@@ -367,7 +383,11 @@ export function protokoll(u: Umgebung, projekt: string | null, grenze = 300): Er
   else { try { namen = fs.readdirSync(u.projekte).filter((n) => n.endsWith('-control')).map((n) => n.slice(0, -8)).filter((n) => steuerVon(u, n)); } catch { namen = []; } }
   const out: Ereignis[] = [];
   for (const n of namen) {
+    const gemeldet = new Set<string>();
     for (const z of jsonZeilen(ende(path.join(u.projekte, `${n}-control`, 'bruecke', 'ereignisse.jsonl'), 512_000))) {
+      // ältere Brücken schrieben name_fehler in jeder Runde: je Rolle und Grund nur einmal zeigen
+      const r = (z || {}) as { art?: unknown; name?: unknown; grund?: unknown };
+      if (r.art === 'name_fehler') { const k = `${r.name}|${r.grund}`; if (gemeldet.has(k)) continue; gemeldet.add(k); }
       const e = ereignisAus(n, z);
       if (e) out.push(e);
     }

@@ -31,6 +31,32 @@ async function aufruf(cmd: string, args: string[], env: NodeJS.ProcessEnv, timeo
   }
 }
 
+/**
+ * Projektregel P-000 mit den Grenzen aus dem Assistenten. Die Rollen folgen der CLAUDE.md des Projekts (sonst
+ * Grundregel 16 mit 70 %); so gelten die gewählten Grenzen wirklich (Vorgabe Nils 01.12.2026: 5-h-Fenster bis 100 %,
+ * Woche bis 97 %). Der Wortlaut ist so gebaut, dass grenzeAusRegeln (TypeScript) und grenze_aus_regeln (Python)
+ * fuenf = stufe2Fuenf = grenze5 und stufe2Woche = grenzeWoche lesen.
+ */
+export function grenzRegelZeile(grenze5: number, grenzeWoche: number, datum: string): string {
+  return `- **P-000 Kontingent (Leitstand, ${datum}):** Keine neuen Aufträge an Rollen eines Kontos ab ${grenze5} % im 5-Stunden-Fenster; `
+    + `Stufe 2 ab ${grenze5} % im 5-Stunden-Fenster oder ab ${grenzeWoche} % im Wochenfenster auf allen Konten mit Rollen. `
+    + 'Ersetzt die Schwellen aus Grundregel 16 für dieses Projekt. Laufende Arbeit wird nicht abgebrochen.';
+}
+
+/** Setzt P-000 in eine CLAUDE.md: vorhandene P-000 ersetzen, sonst in den Abschnitt „Projektspezifische Regeln“, sonst anhängen. */
+export function grenzRegelSetzen(text: string, zeile: string): string {
+  const z = text.split(/\r?\n/);
+  const alt = z.findIndex((x) => /^\s*[-*]\s+\**P-000\b/.test(x));
+  if (alt >= 0) { z[alt] = zeile; return z.join('\n'); }
+  const kopf = z.findIndex((x) => /^#{1,6}\s+.*projekt.*regel/i.test(x));
+  if (kopf < 0) return `${text.replace(/\s*$/, '')}\n\n## Projektspezifische Regeln\n${zeile}\n`;
+  const platzhalter = z.findIndex((x, i) => i > kopf && /^\s*-\s*\(noch keine\)\s*$/i.test(x));
+  const naechsterKopf = z.findIndex((x, i) => i > kopf && /^#{1,6}\s/.test(x));
+  if (platzhalter > kopf && (naechsterKopf < 0 || platzhalter < naechsterKopf)) z[platzhalter] = zeile;
+  else z.splice(kopf + 1, 0, zeile);
+  return z.join('\n');
+}
+
 let laeuft = false;
 
 export async function starte(plan: Plan, konten: Konto[], u: Umgebung, trocken: boolean): Promise<StartErgebnis> {
@@ -54,6 +80,14 @@ export async function starte(plan: Plan, konten: Konto[], u: Umgebung, trocken: 
     } else if (!fs.existsSync(steuer)) {
       return { ok: false, trocken, schritte, ausgabe, fehler: `Steuerordner fehlt: ${steuer}` };
     }
+    // Grenzen als Projektregel P-000 in die CLAUDE.md, bevor die Rollen starten und sie lesen
+    const regel = grenzRegelZeile(plan.grenze5, plan.grenzeWoche, new Date().toISOString().slice(0, 10));
+    const claudeMd = path.join(u.projekte, plan.projekt, 'CLAUDE.md');
+    if (trocken) schritte.push(`Projektregel P-000 würde gesetzt: ${plan.grenze5} % im 5-h-Fenster, ${plan.grenzeWoche} % der Woche`);
+    else if (fs.existsSync(claudeMd)) {
+      fs.writeFileSync(claudeMd, grenzRegelSetzen(fs.readFileSync(claudeMd, 'utf8'), regel));
+      schritte.push(`Projektregel P-000 gesetzt (CLAUDE.md): ${plan.grenze5} % im 5-h-Fenster, ${plan.grenzeWoche} % der Woche`);
+    } else schritte.push('CLAUDE.md des Projekts fehlt: Projektregel P-000 nicht gesetzt, es gilt Grundregel 16');
     const ps1 = (await aufruf('wslpath', ['-w', path.join(FAT_MAN, 'werkzeuge', 'team-start-wsl.ps1')], env, 5000)).out.trim();
     const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, ...planZuArgs(plan)];
     // Ein neues Projekt existiert im Trockenlauf noch nicht: dann nur die Argumente zeigen

@@ -61,3 +61,16 @@ Die startende Sitzung hat `fm-auswertung.py` auf eine Kopie des abgeschlossenen 
 3. **Teamvorschlag widersprach den Empfehlungen:** Er sagte „Das Team passte“. Behoben: Die Begründung nennt jetzt, warum die Besetzung bleibt („Nur 0 Lieferungen …“), was nicht übernommen wurde und dass kein zweiter Anbieter im Team ist. Der Prüfer-Wechsel ohne zweiten Anbieter ist ein Hinweis, keine Stufe-1-Empfehlung.
 
 Nachprobe an einer frischen Kopie: keine `kalibrierung.json`, kein Protokolleintrag, kein Startvorschlag, keine Stufe 1. Der Teamvorschlag begründet ehrlich, das Original bleibt unverändert. Regressionstests mit einem Beispielprojekt nach diesem Muster stehen in `tests/wsl/test_lernen.py`.
+
+## Zweite Echtdaten-Probe (großes Projekt, 2026-11-30/12-01)
+Kopie eines großen echten Projekts, nur gelesen, ohne Git, Wissen in `/tmp`. Behoben:
+1. **Lesegrenze:** Die Ereignisdatei hat über 100 000 wiederholte `name_fehler` (30 MB). Die alte 20-MB-Grenze schnitt die echte Arbeit ab. Jetzt wird als Strom ohne Grenze gelesen, Rauschen (`name_fehler`, `name_gesetzt`) wird vor dem Parsen übersprungen.
+2. **Brücke:** `name_fehler` steht nur beim ersten Fehler bzw. bei geändertem Grund im Protokoll, nach Erfolg wird der Merker zurückgesetzt. Der Leitstand zeigt alte Wiederholungen je Rolle und Grund nur einmal.
+3. **Verbrauch** ist die Summe der Anstiege je 5-h-Fenster. Ein im Projekt begonnenes Fenster zählt ab 0.
+4. **Nacharbeit** wird erkannt über `-N<n>`-Kennungen, zweite Prüfrunden `-R2`, Prüfurteil FAIL (auch bei Sammelprüfungen über `PR-<Auftrag>` bzw. Erwähnung im Auftragstext), Registertexte (Runde 2, nach N1, Auflage, behoben, FAIL) und `fail_runden`.
+5. **Fertig** wird aus Freitext erkannt (Fertig-Wort ohne Verneinung), in Python und Leitstand gleich (`tests/gemeinsam/status-faelle.json`). Doppelte Registereinträge zählen einmal.
+6. **Datenqualitäts-Sperre:** Lieferungen ohne Zustand „arbeitet“ sperren Stufe 1 und Kalibrierung. Gestörte Rollen (nicht erreichbar über `agent_prompt_stalled`, Registervermerk, Kontingent, Zustellungen ohne Rückgabe) zählen nicht als Leerlauf und werden nie gestrichen; Hinweis „Ursache beheben“. Ein Worker wird nur gestrichen, wenn danach ein Worker bei einem anderen Anbieter als der Prüfer bleibt (Regel 19). Die Schlüssel bleiben lückenlos.
+7. **Regel 19** zählt die tatsächlich geprüften Lieferungen je Anbieterpaar. Antigravity mit Claude-Modell gilt als Claude.
+8. **Lernauswertungen** sind ohne Markdown-Reste. **9.** Der Bericht zeigt „Keine Rollen erfasst“ bzw. „Keine Zustellungen“.
+
+Abgleich mit einer unabhängigen Handrechnung auf den Rohdaten: Lieferungen, Zustellungen, gelieferte Aufträge, Aufträge mit Nacharbeit, Fertig-Anteil, Arbeitszeit je Rolle und Verbrauchspunkte stimmen überein (7 von 7). Der Lauf dauert 1,6 s. Mit `--ohne-git` liest die Auswertung nichts außerhalb des Projektordners.

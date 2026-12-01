@@ -42,9 +42,10 @@ export function demoLage(): Lage {
         { name: 'pruefer', rolle: 'pruefer', konto: 'konto2', modell: 'opus', zustand: 'arbeitet', was: 'arbeitet an Auftrag T-005: Prüfung der Lieferung von worker-1' },
         { name: 'tester', rolle: 'tester', konto: 'codex', modell: 'gpt-6-luna', zustand: 'wartet', was: 'wartet auf den nächsten Auftrag' },
       ] },
-      { projekt: 'fm-probe', seit: vor(24), zustand: 'wartet', fertig: 1, gesamt: 3, grenze: { ...GRENZE_STANDARD }, team: [
+      { projekt: 'fm-probe', seit: vor(24), zustand: 'wartet', fertig: 1, gesamt: 3, grenze: { ...GRENZE_STANDARD },
+        stillstand: { seit: vor(14), grund: 'worker-2 ist nicht erreichbar; pruefer zeigt einen Dialog', naechster: vor(-16), weckrufe: 1, erinnert: null, offen: 2 }, team: [
         { name: 'taskmanager', rolle: 'taskmanager', konto: 'konto2', modell: 'sonnet', zustand: 'wartet', was: 'wartet auf den nächsten Auftrag' },
-        { name: 'worker-1', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'arbeitet', was: 'arbeitet an Auftrag T1: Funktion summe mit Tests' },
+        { name: 'worker-1', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'wartet', was: 'wartet auf den nächsten Auftrag' },
         { name: 'worker-2', rolle: 'worker', konto: 'codex', modell: 'gpt-6.2-sol', zustand: 'unerreichbar', was: 'ist nicht erreichbar: Codex zeigt die Ansicht „Agent command center“ statt des Eingabefelds', hinweis: UNERREICHBAR_HINWEIS },
         { name: 'pruefer', rolle: 'pruefer', konto: 'konto2', modell: 'opus', zustand: 'fragt', was: 'zeigt eine Frage oder Freigabe und wartet auf eine Antwort' },
       ] },

@@ -11,7 +11,8 @@ const NAME_OK = /^[a-z0-9][a-z0-9-]{1,40}$/;
 
 function startPlan(): Plan {
   const v = VORLAGEN[1];
-  return { projekt: '', neu: false, art: 'node', vorlage: v.id, rollen: { ...v.rollen }, zuordnung: {}, grenze5: 90, grenzeWoche: 85, telegram: true };
+  // Voreinstellung nach Nils (30.11./01.12.2026): 5-h-Fenster bis 100 % ausreizen, Woche bis 97 %
+  return { projekt: '', neu: false, art: 'node', vorlage: v.id, rollen: { ...v.rollen }, zuordnung: {}, grenze5: 100, grenzeWoche: 97, telegram: true };
 }
 
 export function Assistent({ schritt, konten }: { schritt: number; konten: Konto[] }) {
