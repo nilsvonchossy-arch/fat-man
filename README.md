@@ -1,4 +1,28 @@
-# Fat Man – Nils' Agenten-Entwicklungssystem (Umbau aus Little Boy)
+# Fat Man
+
+**Ein selbst gebautes System, in dem KI-Agenten als Entwicklerteam arbeiten.** Ein Orchestrator plant, ein Taskmanager verteilt die Aufträge, mehrere Entwickler arbeiten parallel in eigenen Git-Worktrees, und ein Prüfer kontrolliert jeden Schritt, den er nicht selbst gebaut hat. Jede Rolle läuft auf einem wählbaren Konto bei Claude, ChatGPT mit Codex oder Gemini, in einer eigenen Sandbox. Ein Leitstand im Browser zeigt, was das Team gerade macht, und Freigaben gibt nur der Mensch.
+
+![Das laufende Team im Ubuntu-Terminal: Orchestrator, Taskmanager, Brücke, vier Entwickler und Prüfer](docs/bilder/team-terminal.png)
+
+| Team starten: Anbieter und Modell je Rolle | Übersicht: Ampel und was jede Rolle macht |
+| --- | --- |
+| ![Leitstand, neue Sitzung](docs/bilder/leitstand-start.png) | ![Leitstand, Übersicht](docs/bilder/leitstand-uebersicht.png) |
+
+**Was Fat Man anders macht als ein einzelner Chat**
+
+- **Rollen statt Alleskönner:** Planen, Bauen und Prüfen sind getrennt. Der Prüfer arbeitet möglichst bei einem anderen Anbieter als der Entwickler.
+- **Gedächtnis in Dateien:** Zielvertrag, Aufgabenregister und Entscheidungen liegen im Steuerordner, nicht im Chatverlauf. „Fertig“ heißt Rückgabedatei plus Commit.
+- **Mehrere Konten und Anbieter:** Ein Kontingentwächter verteilt die Arbeit so, dass ein Team nicht mitten im Auftrag an einem Limit hängen bleibt. Steht ein Team still, weckt es der Weckruf oder meldet sich beim Menschen.
+- **Sicher eingesperrt:** Jede Rolle läuft in einer Sandbox mit festen Schreib- und Netzgrenzen. Aufträge und Commits laufen über eine Auftragsbrücke mit festen Aktionen.
+- **Lernt mit:** Nach jedem Projekt wertet Fat Man ohne KI aus, was gut lief, und schlägt die Besetzung fürs nächste Projekt vor.
+
+**Technik:** Leitstand mit Node (Server ohne Fremdpakete), React und Vite · Brücke und Werkzeuge in Python (nur Standardbibliothek) und Bash · herdr als Terminal-Runtime · Ubuntu in WSL2 · Tests mit Vitest, Playwright und unittest.
+
+Die vollständige Systembeschreibung steht in [docs/FAT-MAN-SYSTEM.md](docs/FAT-MAN-SYSTEM.md). Ab hier folgt die interne Arbeitsdokumentation.
+
+---
+
+## Interne Dokumentation (Umbau aus Little Boy)
 
 > Fat Man ist der Umbau-Arbeitsstand (Ordner `C:\dev\fat-man`). Little Boy (`C:\dev\agent-bibliothek`) bleibt eingefroren. Alle Werkzeuge leiten ihren Ordner aus dem eigenen Skriptpfad ab. Auftrag: `docs/FAT-MAN-AUFTRAG.md`.
 

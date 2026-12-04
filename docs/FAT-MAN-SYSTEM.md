@@ -31,12 +31,12 @@ Grundlage: Code und Dokumente auf Branch `plan/tray-starter` (Commit `47a136c`) 
 | `C:\dev\fat-man-lernen` | Git-Worktree, Branch `feat/selbstverbesserung` (AP11) |
 | `C:\dev\fat-man-weckruf` | Git-Worktree, Branch `feat/weckruf` |
 | `C:\dev\fat-man-luecken` | Git-Worktree, Branch `fix/hackathon-luecken` |
-| GitHub | `nilsvonchossy-arch/fat-man` (privat), Remote `origin` |
+| GitHub | `nilsvonchossy-arch/fat-man`, Remote `origin` (zur Veröffentlichung freigegeben am 04.12.2026) |
 | Ubuntu `~/projekte/<p>` | Projekt-Repo eines Teams (Produktcode) |
 | Ubuntu `~/projekte/<p>-control` | **Steuerordner** des Projekts (Register, Rückgaben, Brücke, Verbrauch …) |
 | Ubuntu `~/.local/state/fat-man/` | Zustand außerhalb jeder Rolle: erzeugte Sandbox-Einstellungen, eigene Vorlagen, Lernwissen |
 
-**Achtung:** `main` (lokal und `origin/main`) steht noch auf `d72e872` vom 20.11. und ist **23 Commits hinter** `plan/tray-starter`. Tag `v2.0.0` gibt es nicht; vorhanden sind nur `little-boy` und `fat-man-start` (beide `bd0ab94`). Ein Merge nach `main` und jeder Push brauchen Nils' ausdrückliches Ja.
+**Stand 04.12.2026:** `origin/main` wurde mit Nils' Freigabe auf den Stand von `plan/tray-starter` vorgespult (Fast-Forward), der Branch liegt auch auf GitHub. Das lokale `main` kann noch zurückliegen. Tag `v2.0.0` gibt es nicht; vorhanden sind nur `little-boy` und `fat-man-start` (beide `bd0ab94`). Jeder weitere Merge nach `main` und jeder Push brauchen Nils' ausdrückliches Ja.
 
 ### 2.2 Repo-Aufbau
 
